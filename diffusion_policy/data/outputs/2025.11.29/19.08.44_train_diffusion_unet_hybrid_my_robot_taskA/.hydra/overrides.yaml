@@ -1,0 +1,4 @@
+- task=my_robot_taskA
+- training.resume=True
+- dataloader.num_workers=8
+- val_dataloader.num_workers=0
