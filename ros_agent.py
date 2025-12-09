@@ -2,10 +2,10 @@
   # ROS 2 环境：通常依赖系统自带的 Python (如 3.10) 和大量的 ROS 系统库。
   # Diffusion Policy (AI) 环境：通常需要特定的 Conda 环境，指定版本的 Python (如 3.8)、PyTorch、CUDA 等。
     # ros_agent.py 运行在 ROS 原生环境中，只负责收发 ROS 消息。
-    # inference_pose.py 运行在 Conda AI 环境中，只负责推理。
+    # inference_pose.py 运行在 Conda AI(conda:robodiff) 环境中，只负责推理。
     # 两者通过 ZMQ 进行跨进程通信，完美避开了环境冲突。
 
-### 负责提前准备好图像和相关动作然后同一时刻发送给模型，并将模型预测的动作发送给机器人。
+### ros_agent.py负责提前准备好图像和相关动作,等inference_pose.py需要就同一时刻打包发送给模型，并将模型预测的动作发送给机器人。
 ### 启动命令：source /opt/ros/humble/setup.bash && python3 ros_agent.py
 
 ## 环境：系统默认 (Python 3.10)
@@ -15,6 +15,8 @@
 # 必须订阅当前的相机、位姿和关节话题。
 # 当前状态的话题名称和发送动作的目标话题名称不能相同。
 ### 因此，自定义的二自由度颈部关节需要两个独立的话题（一个用于读取状态，一个用于发送指令）。
+
+#仅收发消息，数据纬度（接口）一致时，任何模型推理节点都可以使用。
 
 import rclpy
 from rclpy.node import Node

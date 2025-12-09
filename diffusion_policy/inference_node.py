@@ -16,6 +16,7 @@
 #DDIM默认迭代num_inference_steps步来绘制MAX_STEPS，并取前EXEC_STEPS执行。
 #所以迭代一百的结果肯定很精准但是gpu需要算算算，num_inference_steps=15左右的大致路径和迭代100步差不多够用且gpu算得快
 
+#数据纬度（接口）一致时，调整导入的模型依赖库和训练权重路径即可使用不同模型进行训练。
 
 """
 inference_pose.py
@@ -104,11 +105,11 @@ DDIM_STEPS = 15
 LIMIT_X_MIN = -0.1  # 最小 X 坐标 (小于此值视为太近，不执行)
 LIMIT_Y_MAX = 0.6   # 最大 Y 坐标 (大于此值视为太远，不执行)
 
-# --- 🔥 头部限制 (索引 7, 8) - 单位：弧度 ---
+# --- 🔥 头部限制 (索引 7, 8) - 单位：弧度 （1弧度=57.3度）（目标角度/57.3=目标弧度）---
 # 限制头部的转动范围，防止线缆缠绕或撞击
 LIMIT_HEAD_YAW   = 1.6  # Yaw 轴限制 (约 +/- 90 度)
-LIMIT_HEAD_PITCH_UP = -0.45 # Pitch 上限 (约 -30 度，抬头)
-LIMIT_HEAD_PITCH_DOWN = 1.2 # Pitch 下限 (约 80 度，低头)
+LIMIT_HEAD_PITCH_UP = -0.35 # Pitch 上限 (约 -20 度，抬头)
+LIMIT_HEAD_PITCH_DOWN = 1.4 # Pitch 下限 (约 80 度，低头)
 # =============================================================================
 
 class InferenceClient:
