@@ -88,8 +88,8 @@ ZMQ_PORT = 6666  # ZMQ 通信端口，必须与 ros_agent.py 中设置的一致�
 IS_COMPRESSED_IMAGE = False     
 
 # 5. 🔥🔥🔥 DDIM 加速配置 (新增) 🔥🔥🔥
-# True: 启用 DDIM 加速 (推荐，推理快)
-# False: 使用训练时的默认调度器 (通常是 DDPM，推理慢但精度最高)
+# True: 启用 DDIM 加速 (推荐，推理快)（去噪10-20步获得位姿规划）
+# False: 使用训练时的默认调度器 (通常是 DDPM，推理慢但精度最高，去噪一百步获得位姿规划)
 USE_DDIM = True  
 
 # DDIM 推理步数 (仅当 USE_DDIM = True 时生效)

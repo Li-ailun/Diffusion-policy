@@ -1,5 +1,11 @@
-### 这个脚本使用系统默认的 Python 3.10 运行
-### 负责将图像发送给模型，并将模型预测的动作发送给机器人。
+### 这个脚本使用系统默认的 Python 3.10 运行与DP环境冲突
+  # ROS 2 环境：通常依赖系统自带的 Python (如 3.10) 和大量的 ROS 系统库。
+  # Diffusion Policy (AI) 环境：通常需要特定的 Conda 环境，指定版本的 Python (如 3.8)、PyTorch、CUDA 等。
+    # ros_agent.py 运行在 ROS 原生环境中，只负责收发 ROS 消息。
+    # inference_pose.py 运行在 Conda AI 环境中，只负责推理。
+    # 两者通过 ZMQ 进行跨进程通信，完美避开了环境冲突。
+
+### 负责提前准备好图像和相关动作然后同一时刻发送给模型，并将模型预测的动作发送给机器人。
 ### 启动命令：source /opt/ros/humble/setup.bash && python3 ros_agent.py
 
 ## 环境：系统默认 (Python 3.10)
@@ -54,7 +60,7 @@ ZMQ_PORT = 6666 # 通信端口 (必须与推理客户端脚本一致)
 # 4. 🔥 关键：头部关节名称配置
 # 这些名称必须与数据采集时 JointState 消息中 'name' 字段里的名称完全一致。
 # 脚本会使用这些名称来查找对应的角度值。
-HEAD_JOINT_NAMES = ['joint_yaw', 'joint_pitch'] 
+HEAD_JOINT_NAMES = ['joint_yaw', 'joint_pitch'] #用于订阅的，发布直接发两个数值，没有关节名称
 # ==============================================================================
 
 class BridgeNode(Node):
