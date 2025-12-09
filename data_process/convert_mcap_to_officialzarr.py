@@ -1,4 +1,4 @@
-###目前仅处理一个图像话题,官方代码的 ResNet 默认是处理 3 通道的，想录制多个相机画面后续再说（该代码和yaml文件都会改变）。
+###目前仅处理一个图像话题,官方代码的 ResNet 默认对一个图像话题的处理是 3 通道的，想录制多个相机画面后续再说（该代码和yaml文件都会改变）。
 ###每次mcap录制时：眼在手上的相机位置是本来就会改变的。但是其他类型的相机不可以改变位置，对于眼在手外的相机：在整个训练数据录制期间，相机相对于机器人基座（Robot Base）的物理位置和角度，必须保持绝对固定。
 import os
 import zarr
@@ -34,8 +34,8 @@ TOPIC_POSE = '/motion_control/pose_ee_arm_left'     # 末端位姿话题 (PoseSt
 # 新增：头部关节话题
 TOPIC_HEAD = '/head/joint_states'    # 头部关节状态话题 (JointState) - 新增
 
-# 关键：指定头部关节的名称 (必须与 ROS topic echo /head/joint_states 看到的 name 一致)
-# 请根据实际情况修改这里的字符串！例如可能叫 'head_pan', 'head_tilt' 或 'joint_head_yaw', 'joint_head_pitch'
+# 关键：指定头部关节的名称 (必须与 ros2 topic echo /head/joint_states 看到的 name 一致)
+# 请根据实际情况修改这里的关节名字！
 HEAD_JOINT_NAMES = ['joint_yaw', 'joint_pitch']
 
 # 4. 图像/位姿数据类型开关 (必须根据实际录制情况设置)
@@ -53,13 +53,6 @@ def read_mcap_data(mcap_path):
     """
     print(f"Processing: {mcap_path}")
     
-    #容器初始化（末端位姿）
-    # img_timestamps = []
-    # img_data = []
-    # pose_timestamps = []
-    # pose_data = [] # 格式: [x, y, z, qx, qy, qz, qw]
-
-
     # 容器初始化（末端位姿和二自由度颈部）
     # 头部关节状态话题 (JointState) - 新增
     img_timestamps, img_data = [], []
@@ -71,7 +64,6 @@ def read_mcap_data(mcap_path):
     # 使用 AnyReader 自动处理 ROS 2 消息类型和反序列化
     with AnyReader([Path(mcap_path)]) as reader:
         # 筛选只读取我们需要的 Topic 消息
-        # connections = [x for x in reader.connections if x.topic in [TOPIC_IMG, TOPIC_POSE]]
         connections = [x for x in reader.connections if x.topic in [TOPIC_IMG, TOPIC_POSE, TOPIC_HEAD]]
         
         for connection, timestamp, rawdata in reader.messages(connections=connections):
@@ -163,7 +155,6 @@ def read_mcap_data(mcap_path):
                 print(f"Error processing {connection.topic}: {e}")
                 continue
 
-    # return np.array(img_timestamps), np.array(img_data), np.array(pose_timestamps), np.array(pose_data)
     # 返回 6 个数组：图像、位姿和头部的时间戳及数据 - 修改后的返回
     return (np.array(img_timestamps), np.array(img_data), 
             np.array(pose_timestamps), np.array(pose_data),
@@ -200,6 +191,8 @@ def synchronize_data(img_ts, imgs, pose_ts, poses, head_ts, heads):
     if len(img_ts_clipped) == 0:
         print("警告: 时间戳流之间没有重叠。")
         return None, None
+    
+    #插值：插值（Interpolation）在这个脚本中是一个非常核心且必要的步骤，它的作用是**“填补时间缝隙，让不同频率的数据同步”**。
 
     # --- 3. 机械臂位姿插值 ---
     # 位置 (XYZ) 线性插值
