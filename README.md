@@ -116,8 +116,8 @@
 12,本地防止内存爆炸的训练指令(若仍不可以，就把.yaml里的内存模式切换成硬盘模式，默认硬盘模式吧，内存模式笔记本永远跑不动)：
    HF_ENDPOINT=https://hf-mirror.com python train.py \
   --config-name=train_diffusion_unet_hybrid_workspace \
-  task=my_robot_taskA \
-  dataloader.num_workers=0 \
+  task=my_robot_taskB \
+  dataloader.num_workers=8 \
   val_dataloader.num_workers=0 
 
 
@@ -138,10 +138,10 @@ Diffusion Policy 的训练框架支持 “断点续训” (Resume Training)。
 
                                        指令 ：HF_ENDPOINT=https://hf-mirror.com python train.py \
                                              --config-name=train_diffusion_unet_hybrid_workspace \
-                                             task=my_robot_taskA \
-                                             hydra.run.dir='/home/eren/DiffusionPolicy/diffusion_policy/data/outputs/2025.11.29/19.08.44_train_diffusion_unet_hybrid_my_robot_taskA' \
+                                             task=my_robot_taskB \
+                                             hydra.run.dir='/home/eren/DiffusionPolicy/diffusion_policy/data/outputs/2025.12.11/03.03.51_train_diffusion_unet_hybrid_my_robot_taskB' \
                                              training.resume=True \
-                                             dataloader.num_workers=8 \
+                                             dataloader.num_workers=2 \
                                              val_dataloader.num_workers=0
                                                       
                                                     修改训练集（Training）训练速度：（dataloader.num_workers=0/8 ）(8 明显变快)

@@ -8,3 +8,24 @@
 
 # 忽略数据集和输出目录
 my_robot_dataA.zarr/
+my_robot_dataB.zarr/
+
+# === 忽略巨大的数据集 ===
+# 忽略 zarr_data 文件夹下的所有内容
+zarr_data/
+# 忽略所有 .zarr 后缀的文件/文件夹（防止漏网之鱼）
+*.zarr
+
+# === 忽略录制文件 ===
+# 忽略 mcap 文件夹
+# 忽略所有 .mcap 文件
+*.mcap
+
+# === 忽略训练输出和日志 ===
+# 根据你的路径：diffusion_policy/data/outputs/2025.12.11/...
+# 建议直接忽略整个 outputs 目录，因为里面都是自动生成的日志
+diffusion_policy/data/outputs/
+
+# 如果你还有其他的日志目录
+outputs/
+logs/
