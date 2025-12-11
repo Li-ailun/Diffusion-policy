@@ -71,7 +71,7 @@ CHECKPOINT_PATH = '/home/eren/DiffusionPolicy/diffusion_policy/data/outputs/2025
 # 2. 话题配置 (仅作逻辑参考)
 # 这些变量名有助于理解数据的来源，但在这个脚本中不直接用于订阅 ROS 话题。
 # 实际的订阅逻辑在 ros_agent.py 中。
-TOPIC_IMG_SUB = '/camera/camera/color/image_rect_raw' 
+TOPIC_IMG_SUB = '/zed/zed_node/rgb/color/rect/image/compressed' 
 TOPIC_STATE_SUB = '/motion_control/pose_ee_arm_left'  
 TOPIC_ACTION_PUB = '/motion_target/target_pose_arm_left' 
 
@@ -86,7 +86,7 @@ ZMQ_PORT = 6666  # ZMQ 通信端口，必须与 ros_agent.py 中设置的一致�
 # 4. 图像解码开关
 # True: 接收 CompressedImage (JPEG 字节流)，需要 cv2.imdecode 解码。
 # False: 接收 Raw Image (原始像素字节流)，需要 reshape 重塑形状。
-IS_COMPRESSED_IMAGE = False     
+IS_COMPRESSED_IMAGE = True    
 
 # 5. 🔥🔥🔥 DDIM 加速配置 (新增) 🔥🔥🔥
 # True: 启用 DDIM 加速 (推荐，推理快)（去噪10-20步获得位姿规划）

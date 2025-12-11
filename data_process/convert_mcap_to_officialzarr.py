@@ -28,7 +28,7 @@ INPUT_PATH = '/home/eren/DiffusionPolicy/mcap/'
 OUTPUT_ZARR = '/home/eren/DiffusionPolicy/zarr_data/my_robot_dataB.zarr'
 
 # 3. Topic 设置
-TOPIC_IMG = '/zed/zed_node/rgb/color/rect/image'   # 图像话题 (Raw Image)
+TOPIC_IMG = '/zed/zed_node/rgb/color/rect/image/compressed'   # 图像话题 (Raw Image)
 TOPIC_POSE = '/motion_control/pose_ee_arm_left'     # 末端位姿话题 (PoseStamped)
 
 # 新增：头部关节话题
@@ -39,7 +39,7 @@ TOPIC_HEAD = '/head/joint_states'    # 头部关节状态话题 (JointState) - �
 HEAD_JOINT_NAMES = ['joint_yaw', 'joint_pitch']
 
 # 4. 图像/位姿数据类型开关 (必须根据实际录制情况设置)
-IS_COMPRESSED_IMAGE = False  # False: 话题是 sensor_msgs/Image (原始数据)  # True ： 话题是compressed
+IS_COMPRESSED_IMAGE = True  # False: 话题是 sensor_msgs/Image (原始数据)  # True ： 话题是compressed
 IS_ODOMETRY = False          # False: 话题是 geometry_msgs/PoseStamped (位姿)  # True： 话题与底盘等有关
                     
 

@@ -26,8 +26,8 @@ from rclpy.node import Node
 # ==============================================================================
 # 图像消息 (根据您的设置选择 Raw 或 Compressed)
 # 这里我们使用下方配置的原始 Image
-from sensor_msgs.msg import Image 
-# from sensor_msgs.msg import CompressedImage  #压缩compressed
+# from sensor_msgs.msg import Image 
+from sensor_msgs.msg import CompressedImage  #压缩compressed
 
 # 位姿消息 (用于机械臂末端执行器)
 from geometry_msgs.msg import PoseStamped
@@ -48,7 +48,7 @@ import pickle     # 用于序列化/反序列化 Python 对象 (如 numpy 数组
 # 配置区域 (CONFIG)
 # ==============================================================================
 # 1. 输入话题 (订阅 / Subscribe)
-TOPIC_IMG = '/zed/zed_node/rgb/color/rect/image'    # 相机图像话题
+TOPIC_IMG = '/zed/zed_node/rgb/color/rect/image/compressed'    # 相机图像话题
 TOPIC_POSE = '/motion_control/pose_ee_arm_left'     # 机械臂末端位姿反馈
 TOPIC_HEAD = '/head/joint_states'                   # 🔥 新增：头部关节反馈话题
 
@@ -86,7 +86,8 @@ class BridgeNode(Node):
         
         # A. 图像订阅
         # 使用导入的 Image 类型。ROS 会在缓冲区保留最新的 10 条消息。
-        self.create_subscription(Image, TOPIC_IMG, self.img_cb, 10)
+        # self.create_subscription(Image, TOPIC_IMG, self.img_cb, 10)
+        self.create_subscription(CompressedImage, TOPIC_IMG, self.img_cb, 10)
         
         # B. 机械臂位姿订阅
         self.create_subscription(PoseStamped, TOPIC_POSE, self.pose_cb, 10)

@@ -289,7 +289,18 @@ diffusion_policy 文件夹内部的东西，尽量别动。 即使有些（如 e
 
 20.图像话题数据为raw/compressed：
    dataprocess,rosagent,inferencenode三个代码需要更改内容：
+                (1)ros_agent:
+                       导入：from sensor_msgs.msg import CompressedImage
+                       订阅：self.create_subscription(CompressedImage, ...)
+                       话题：TOPIC_IMG = '/zed/zed_node/rgb/color/rect/image/compressed' (确保话题名也是 compressed)
 
+                (2)inference_node:
+                       IS_COMPRESSED_IMAGE = True   
+
+                (3)convert_mcap_to_zarr:
+                       TOPIC_IMG = '/zed/zed_node/rgb/color/rect/image/compressed'   # 图像话题 (Raw Image)
+                       IS_COMPRESSED_IMAGE = True 
+                     
 
 21.DP分辨率小于相机分辨率的问题：
    只是缩放不是裁减画面
@@ -324,7 +335,10 @@ diffusion_policy 文件夹内部的东西，尽量别动。 即使有些（如 e
    2,inference_node.py是直接订阅图像然后DP模型训练出的ckpt再把图像缩放到96,96
             1,2的结果对画面几乎无影响，因为最终都是96,96比相机画面和320,240都小即可，
    3,只要裁减和缩放的最终效果相同即可保证看到的画面是一致的+调整好raw/compressed的问题：两者都正确即可排除画面的问题。
-
+       小结：压缩与原始：
+                （1）数据大小：raw和conmpressed相差极大，图片大小没变，但是画质仅降低一点，因为只是对图像描述的详细或者概括
+                （2）分辨率：96,96等：是缩放不是裁减，图片的大小确实变小了，画面内容不变只是变模糊，长宽的像素点变少。
+                （3）只要不是裁减，亚不压缩，分辨率该不该都不会影响图片内容。
 
 
 
@@ -352,3 +366,8 @@ diffusion_policy 文件夹内部的东西，尽量别动。 即使有些（如 e
                      训练数据：您录制数据时，操作员必须表现出“为了看清物体而转头”的行为逻辑，而不仅仅是随机晃动。
   小结：不光这个问题，对于数据，只要有变化的数据，都必须进行输入，最好还有输出。
                      最终成为：若干图像到所有动作的映射。
+
+28. 数据录制时画面问题：
+      相机没有问题的情况下最先应该怀疑图像太大，不应该使用raw，应该改成使用compressed再使用check_visualize_zarr播放来确认图像是否可用（无卡顿，帧率正常，无画面割裂）。
+                /zed/zed_node/rgb/color/rect/image/compressed
+                 小结：用check_visualize_zarr判断画面是否可用，因为供DP训练的zarr的图像就是这个。
