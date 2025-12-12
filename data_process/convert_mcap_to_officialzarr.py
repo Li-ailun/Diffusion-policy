@@ -1,5 +1,12 @@
 ###目前仅处理一个图像话题,官方代码的 ResNet 默认对一个图像话题的处理是 3 通道的，想录制多个相机画面后续再说（该代码和yaml文件都会改变）。
 ###每次mcap录制时：眼在手上的相机位置是本来就会改变的。但是其他类型的相机不可以改变位置，对于眼在手外的相机：在整个训练数据录制期间，相机相对于机器人基座（Robot Base）的物理位置和角度，必须保持绝对固定。
+
+###########注意！！！！！！！！！！
+#####必须补齐时间戳！！！！！！！t = timestamp * 1e-9  # 将纳秒转换为秒
+###脚本执行后把结果发给ai判断是否zarr可用来训练！！！
+###########注意！！！！！！！！！！
+
+
 import os
 import zarr
 import numpy as np
@@ -129,6 +136,7 @@ def read_mcap_data(mcap_path):
                 
                 # --- C. 新增：处理头部关节 (JointState) ---
                 elif connection.topic == TOPIC_HEAD:
+                    t = timestamp * 1e-9  # 将纳秒转换为秒
                     # msg.name 是关节名称列表，msg.position 是对应角度列表
                     current_joints = []
                     found_all = True

@@ -139,9 +139,9 @@ Diffusion Policy 的训练框架支持 “断点续训” (Resume Training)。
                                        指令 ：HF_ENDPOINT=https://hf-mirror.com python train.py \
                                              --config-name=train_diffusion_unet_hybrid_workspace \
                                              task=my_robot_taskB \
-                                             hydra.run.dir='/home/eren/DiffusionPolicy/diffusion_policy/data/outputs/2025.12.11/03.03.51_train_diffusion_unet_hybrid_my_robot_taskB' \
+                                             hydra.run.dir='/home/eren/DiffusionPolicy/diffusion_policy/data/outputs/2025.12.12/04.46.11_train_diffusion_unet_hybrid_my_robot_taskB' \
                                              training.resume=True \
-                                             dataloader.num_workers=2 \
+                                             dataloader.num_workers=8 \
                                              val_dataloader.num_workers=0
                                                       
                                                     修改训练集（Training）训练速度：（dataloader.num_workers=0/8 ）(8 明显变快)
@@ -367,7 +367,25 @@ diffusion_policy 文件夹内部的东西，尽量别动。 即使有些（如 e
   小结：不光这个问题，对于数据，只要有变化的数据，都必须进行输入，最好还有输出。
                      最终成为：若干图像到所有动作的映射。
 
-28. 数据录制时画面问题：
+28.数据录制时画面问题：
       相机没有问题的情况下最先应该怀疑图像太大，不应该使用raw，应该改成使用compressed再使用check_visualize_zarr播放来确认图像是否可用（无卡顿，帧率正常，无画面割裂）。
-                /zed/zed_node/rgb/color/rect/image/compressed
-                 小结：用check_visualize_zarr判断画面是否可用，因为供DP训练的zarr的图像就是这个。
+                （1）/zed/zed_node/rgb/color/rect/image/compressed
+                （2）当（1）仍无法解决时（笔记本可以流畅画面，机器人上乱码）：  
+                            
+
+
+                      小结a：用check_visualize_zarr判断画面是否可用，因为供DP训练的zarr的图像就是这个。
+                      小结b：相机的画面必须先经过笔记本或者机器人的cpu/usb带宽等处理好图像再发布出去供rosbag录制画面或者rqt订阅画面，当cpu/usb带宽等处理不过来时会发生画面割裂等无法完整显示画面。
+29.数据录制：
+        （1）目前需求（zed2相机，二自由度颈部，末端）：
+            ros2 bag record -s mcap -o my_recording1 \
+              /zed/zed_node/rgb/color/rect/image/compressed \
+              /motion_control/pose_ee_arm_left \
+              /head/joint_states
+
+30,check_visualize_zarr.py播放出来的画面是混乱的“
+            （1）先ros2 bag play /home/eren/DiffusionPolicy/mcap/my_recording10_0.mcap  +  ros2 run rqt_image_view rqt_image_view检查录制的画面是否一样的混乱：
+                      若一样的混乱，则源头录制彻底失败。ZED 相机发出的数据就是坏的，或者写入硬盘时损坏了。
+
+31,convert_mcap_to_officialzarr的注意：
+            生成的zarr结果给ai看一下是否可用，是否有时间戳没对齐等问题，图片和动作的数据数量是否正常等。
