@@ -66,7 +66,7 @@ from diffusion_policy.policy.base_image_policy import BaseImagePolicy
 # 1. 模型路径
 # 指向训练好的 .ckpt 权重文件。这是模型的大脑。
 # 示例路径，请替换为您自己的路径
-CHECKPOINT_PATH = '/home/eren/DiffusionPolicy/diffusion_policy/data/outputs/2025.11.29/19.08.44_train_diffusion_unet_hybrid_my_robot_taskA/checkpoints/epoch=0200-train_loss=0.006.ckpt'
+CHECKPOINT_PATH = '/home/eren/DiffusionPolicy/diffusion_policy/data/outputs/2025.12.13/20.09.43_train_diffusion_unet_hybrid_my_robot_taskB/checkpoints/epoch=0250-train_loss=0.005.ckpt'
 
 # 2. 话题配置 (仅作逻辑参考)
 # 这些变量名有助于理解数据的来源，但在这个脚本中不直接用于订阅 ROS 话题。

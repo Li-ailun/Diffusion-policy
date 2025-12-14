@@ -1,3 +1,24 @@
+话题（官方文档和自己定义）：
+  一，用于订阅和录制：
+       末端：'/motion_control/pose_ee_arm_left (position:xyz ; oriented:xyzw)
+       颈部：head/joint_states (joint_yaw ; joint_pitch)
+       夹爪：/hdas/feedback_gripper_left (0-100)
+  二，用于发布指令：
+       末端：/motion_target/target_pose_arm_left (position:xyz ; oriented:xyzw)
+       颈部：head/cmd_pos (两个角度)
+       夹爪：/motion_target/target_position_gripper_left （0-100）
+
+  三，数值范围调整：
+           对于夹爪量程：0-100
+               它的数值比手臂大 100 倍！导致dp认为夹爪很重要，而有忽略手臂的趋势，至于变化更小的颈部甚至会完全忽略不计。
+                      后果：
+                        训练时，Loss 函数会发现：“哇，夹爪这边误差好大（比如差 10.0），手臂那边误差很小（差 0.01）”。
+                        于是模型会拼命优化夹爪，而完全忽略手臂的动作。最后你会得到一个“只会开关夹爪，手臂却乱飞”的机器人。
+
+           解决办法：
+               输入除以 100，输出乘以 100等把量程控制在和手臂数值范围内。来修改convert_mcap_to_officialzarr.py和ros_agent.py和inference_node.py
+
+
 下载源码：git clone https://github.com/real-stanford/diffusion_policy.git  然后安装环境即可（较麻烦）
 
 1,使用conda环境：
@@ -114,11 +135,13 @@
 
 
 12,本地防止内存爆炸的训练指令(若仍不可以，就把.yaml里的内存模式切换成硬盘模式，默认硬盘模式吧，内存模式笔记本永远跑不动)：
+   <!-- 
    HF_ENDPOINT=https://hf-mirror.com python train.py \
   --config-name=train_diffusion_unet_hybrid_workspace \
   task=my_robot_taskB \
   dataloader.num_workers=8 \
   val_dataloader.num_workers=0 
+   -->
 
 
 13,zarr的生成要求：
@@ -136,10 +159,11 @@ Diffusion Policy 的训练框架支持 “断点续训” (Resume Training)。
                     告诉 Hydra “不要创建新文件夹，直接用旧的那个文件夹” (hydra.run.dir=...)。
                     告诉代码 “开启续训模式” (training.resume=True)。
 
-                                       指令 ：HF_ENDPOINT=https://hf-mirror.com python train.py \
+                                       指令 ：
+                                             HF_ENDPOINT=https://hf-mirror.com python train.py \
                                              --config-name=train_diffusion_unet_hybrid_workspace \
                                              task=my_robot_taskB \
-                                             hydra.run.dir='/home/eren/DiffusionPolicy/diffusion_policy/data/outputs/2025.12.12/04.46.11_train_diffusion_unet_hybrid_my_robot_taskB' \
+                                             hydra.run.dir='/home/eren/DiffusionPolicy/diffusion_policy/data/outputs/2025.12.13/20.09.43_train_diffusion_unet_hybrid_my_robot_taskB' \
                                              training.resume=True \
                                              dataloader.num_workers=8 \
                                              val_dataloader.num_workers=0
@@ -371,8 +395,8 @@ diffusion_policy 文件夹内部的东西，尽量别动。 即使有些（如 e
       相机没有问题的情况下最先应该怀疑图像太大，不应该使用raw，应该改成使用compressed再使用check_visualize_zarr播放来确认图像是否可用（无卡顿，帧率正常，无画面割裂）。
                 （1）/zed/zed_node/rgb/color/rect/image/compressed
                 （2）当（1）仍无法解决时（笔记本可以流畅画面，机器人上乱码）：  
-                            
-
+                            多次打开后应该可以恢复正常，zed2相机就是在第二次打开之后恢复正常。
+                            所以先不管，多次使用画面仍无法正常显示再想解决办法。
 
                       小结a：用check_visualize_zarr判断画面是否可用，因为供DP训练的zarr的图像就是这个。
                       小结b：相机的画面必须先经过笔记本或者机器人的cpu/usb带宽等处理好图像再发布出去供rosbag录制画面或者rqt订阅画面，当cpu/usb带宽等处理不过来时会发生画面割裂等无法完整显示画面。
@@ -389,3 +413,23 @@ diffusion_policy 文件夹内部的东西，尽量别动。 即使有些（如 e
 
 31,convert_mcap_to_officialzarr的注意：
             生成的zarr结果给ai看一下是否可用，是否有时间戳没对齐等问题，图片和动作的数据数量是否正常等。
+
+32,颈部关节数据录制的问题：
+   关键问题：
+rosbag为什么能录制到/head/joint_states呢？因为逻辑是把VR的角度记录了下来然后把VR数据发送出来。这样录确实解决了录制问题。
+   但是等我们训练好需要舵机主动发送角度的时候是不可以的，因为根本没有从电机获取角度，是获取的VR的，但是训练后不需要打开VR，所以机器人无法运动。
+   所以我们必须直接从电机获取角度发送出来，因此改进head_driver功能：从舵机中读取角度然后通过head/joint_states发送给ros_agent读取，然后把ros_agent通过head/cmd_pos发出的角度转换成0-4095控制舵机。
+     数据录制的时候用control_head_fusion的head/joint_states即可
+
+33，实机执行的问题：
+         <!-- （1），第九维即机器人pitch训练效果不好。基本固定在-8度不变，而录制时在20度左右：
+                  原因：DP训练时发现第九维几乎不变，把前八维猜对就决定了动作，所以第九维几乎要放弃了，事实确实如此。
+                              解决办法：
+                                 （a）把第九维数据乘十等训练，再除十等实机。
+                                 （b）在代码里增加第九维权重 -->
+          错了！！！！！！：是head_driver又加了-30度的补偿，本来发出来的是20度，加了-30度补偿输出给电机执行了-10度！！！取消补偿即可！！！
+数据录制和实机执行的VR脚本都有角度补偿，记得逻辑要正确！！！
+          其中VR数据录制的就是补偿后的。为了防止补偿后仍有问题，所以在实机执行的VR脚本中也加入了补偿
+
+
+34,

@@ -1,76 +1,73 @@
 # ==============================================================================
-# 任务定义： my_robot_taskA
+# 任务定义： my_robot_taskA (含头部和夹爪控制 - 10维度完全体)
 # ==============================================================================
 
-name: my_robot_taskA # 任务的名称 (用于日志和输出目录)
+name: my_robot_taskA # 🔥 修改：任务名称更新
 
 defaults:
-  - _self_          # 确保此文件的配置拥有高优先级
+  - _self_          # 确保此文件的配置拥有高优先级，可以覆盖默认配置
 
 # ------------------------------------------------------------------------------
-# 1. 数据集路径与模型输入规格（规格都是受GPU限制，GPU算力越强，规格越大）
+# 1. 数据集路径与模型输入规格
 # ------------------------------------------------------------------------------
 
-# 🔥 模型期望的输入图像尺寸 (必须和 zarr_dataset.py 里的 Resize 目标尺寸一致!)
-image_shape: [3, 96, 96] ##用于降低图像清晰度增加运算速度，并不是单纯改变图像大小
-##在机器人实时控制中，GPU 需要在极短的时间内（例如 0.1 秒内）完成复杂的去噪推理。
-##如果使用原始高分辨率图像（例如 1920 1080），计算量太大，推理速度会非常慢，导致机器人卡顿或失控。96 96 是一个在感知精度和推理速度之间取得平衡的尺寸。
+# 模型期望的输入图像尺寸
+image_shape: [3, 96, 96] 
 
-
-# 训练数据集的绝对路径
-# (这里是你的最终合并和标准化后的 Zarr 数据文件夹)
+# 🔥 修改：指向包含夹爪数据的新数据集路径
 dataset_path: /home/eren/DiffusionPolicy/zarr_data/my_robot_dataA.zarr
 
 # 定义模型输入和输出的形状 (Model Input/Output Contract)
 shape_meta: &shape_meta
   obs:
     image:
-      shape: ${task.image_shape}  # 图像形状 (引用上面的 [3, 96, 96])  #输入图像
-      type: rgb                   #图像RGB格式  #高维 ( 96 x 96 x 3 = 27,648 维)  #必须通过 ResNet 等卷积网络进行特征提取  #视觉信息（眼睛）
+      shape: ${task.image_shape}  # [3, 96, 96]
+      type: rgb
     agent_pos:
-      shape: [7]                  # 机器人状态维度 (XYZ + Quaternion)  #机器人当前状态 
-      type: low_dim               #低维 (例如 7 维)  #直接输入到神经网络的 Linear 层，计算量极小  #本体信息（身体）
+      # 🔥🔥🔥 关键修改：从 9 改为 10 🔥🔥🔥
+      # 解释: 7 (机械臂) + 2 (头部 Yaw/Pitch) + 1 (夹爪) = 10
+      shape: [10]                 
+      type: low_dim               
   action: 
-    shape: [7]                    # 动作维度 (通常和 agent_pos 维度一致) #DP模型预测的未来目标位姿
+    # 🔥🔥🔥 关键修改：从 9 改为 10 🔥🔥🔥
+    # 模型预测的动作必须包含夹爪开度
+    shape: [10]                   
 
 # ------------------------------------------------------------------------------
-# 2. 评估器 (Runner) - [已修复：使用占位符]
+# 2. 评估器 (Runner)
 # ------------------------------------------------------------------------------
 env_runner:
-  _target_: diffusion_policy.env_runner.dummy_runner.DummyRunner # 替换掉原版的 RealWorldRunner
-  max_steps: 0                      # 评估步数 (0 表示不进行任何评估)
-  n_envs: 0                         # 评估环境数量 (0 表示不启动任何环境)
-  # 作用: 绕过官方对“实机评估”的强制检查
+  _target_: diffusion_policy.env_runner.dummy_runner.DummyRunner 
+  max_steps: 0                      
+  n_envs: 0                         
 
 # ------------------------------------------------------------------------------
-# 3. 数据集加载器 (Dataset) - [已修复：使用自定义类]
+# 3. 数据集加载器 (Dataset)
 # ------------------------------------------------------------------------------
 dataset:
-  _target_: diffusion_policy.dataset.zarr_dataset.ZarrDataset # 🔥 使用我们自定义的、更健壮的 Zarr 加载类
+  _target_: diffusion_policy.dataset.zarr_dataset.ZarrDataset 
+  # 🔥 修改：同步更新数据路径
   dataset_path: /home/eren/DiffusionPolicy/zarr_data/my_robot_dataA.zarr
   
-  # 🔥🔥🔥 性能开关：内存或硬盘模式 🔥🔥🔥
-  # False (硬盘模式): 推荐用于 >4GB 的大数据，节省系统内存，但 IO 依赖 SSD 速度。
+  # 内存优化开关
   load_to_ram: False
   
-  # 采样参数 (Sample Parameters)
-  horizon: ${horizon}               # 预测视界 (例如 16)    越长（最大64），模型需要的计算量越大，VRAM 占用越高。超过 64 步，动作轨迹可能过于发散，难以保持准确性。   16 步对于 10Hz 的控制频率来说，相当于 1.6 秒。对于抓取任务来说绰绰有余。保持 16 即可。
-  pad_before: ${eval:'${n_obs_steps}-1'} # 序列前的填充量
-  pad_after: ${eval:'${n_action_steps}-1'} # 序列后的填充量
-  seed: 42                          # 随机种子
-  val_ratio: 0.05                   # 5% 的数据用于验证集
-  n_obs_steps: ${n_obs_steps}       # 观测历史帧数 (通常为 2)  越多（最大5-8步），模型越能判断速度和趋势，但计算量和 VRAM 占用也线性增加。   保持 2 步（当前帧 + 过去一帧）即可，这是判断速度的最基本要求。
+  # 采样参数
+  horizon: ${horizon}               # 预测视界 (16)
+  pad_before: ${eval:'${n_obs_steps}-1'} 
+  pad_after: ${eval:'${n_action_steps}-1'} 
+  seed: 42                          
+  val_ratio: 0.05                   # 5% 验证集
+  n_obs_steps: ${n_obs_steps}       # 观测历史 (2)
 
 # ------------------------------------------------------------------------------
-# 4. 模型保存策略 (Checkpoint) - 
+# 4. 模型保存策略 (Checkpoint)
 # ------------------------------------------------------------------------------
 checkpoint:
   topk:
-    monitor_key: train_loss         # 监控指标：强制改为 train_loss (因为没有 test_mean_score)
-    mode: min                       # 模式：越小越好 (Loss 是越小越好)
-    save_top_k: 5                   # 只保存 Loss 最低的 5 个模型
-    # 文件名格式：必须与监控指标一致
+    monitor_key: train_loss         
+    mode: min                       
+    save_top_k: 5                   
     format_str: "epoch={epoch:03d}-train_loss={train_loss:.3f}.ckpt"
-  save_last_ckpt: True              # 总是保存最新的模型 (用于断点续训)
-  save_last_snapshot: False         # 不保存完整快照
-
+  save_last_ckpt: True              
+  save_last_snapshot: False
