@@ -26,7 +26,7 @@ from scipy.interpolate import interp1d
 INPUT_PATH = '/home/eren/DiffusionPolicy/mcap/'
 
 # 2. 输出路径
-OUTPUT_ZARR = '/home/eren/DiffusionPolicy/zarr_data/my_robot_dataB.zarr'
+OUTPUT_ZARR = '/home/eren/DiffusionPolicy/zarr_data/my_robot_dataA.zarr'
 
 # 3. Topic 设置
 TOPIC_IMG  = '/zed/zed_node/rgb/color/rect/image/compressed'

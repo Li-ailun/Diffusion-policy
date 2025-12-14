@@ -1,3 +1,5 @@
+#九维
+
 ### 这个脚本使用系统默认的 Python 3.10 运行与DP环境冲突
   # ROS 2 环境：通常依赖系统自带的 Python (如 3.10) 和大量的 ROS 系统库。
   # Diffusion Policy (AI) 环境：通常需要特定的 Conda 环境，指定版本的 Python (如 3.8)、PyTorch、CUDA 等。

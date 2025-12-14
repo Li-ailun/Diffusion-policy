@@ -401,11 +401,13 @@ diffusion_policy 文件夹内部的东西，尽量别动。 即使有些（如 e
                       小结a：用check_visualize_zarr判断画面是否可用，因为供DP训练的zarr的图像就是这个。
                       小结b：相机的画面必须先经过笔记本或者机器人的cpu/usb带宽等处理好图像再发布出去供rosbag录制画面或者rqt订阅画面，当cpu/usb带宽等处理不过来时会发生画面割裂等无法完整显示画面。
 29.数据录制：
-        （1）目前需求（zed2相机，二自由度颈部，末端）：
+        （1）目前需求（zed2相机+realsense相机+二自由度颈部+末端+夹爪）（录制的是用于反馈的话题，不录制发布指令的话题）：
             ros2 bag record -s mcap -o my_recording1 \
               /zed/zed_node/rgb/color/rect/image/compressed \
+              /camera/camera/color/image/compressed \
               /motion_control/pose_ee_arm_left \
-              /head/joint_states
+              /head/joint_states \
+              /hdas/feedback_gripper_left
 
 30,check_visualize_zarr.py播放出来的画面是混乱的“
             （1）先ros2 bag play /home/eren/DiffusionPolicy/mcap/my_recording10_0.mcap  +  ros2 run rqt_image_view rqt_image_view检查录制的画面是否一样的混乱：
@@ -432,4 +434,10 @@ rosbag为什么能录制到/head/joint_states呢？因为逻辑是把VR的角度
           其中VR数据录制的就是补偿后的。为了防止补偿后仍有问题，所以在实机执行的VR脚本中也加入了补偿
 
 
-34,
+34,纬度+多个相机的问题：
+    （1）相机不会增加纬度，纬度（状态）指输出，相机（观测）不是纬度。
+        多个相机需要确认谁是主相机，以主相机的时钟为准。
+    （2）两个相机的分辨率：
+        分辨率不同没关系，最终DP都会压缩成96*96然后开始训练。
+          但是，两个相机的初始画面的分辨率不应该太高，分辨率过高想要读取画面太占内存，应该在ROS驱动层上让相机画面分辨率适中。
+              以后都用compressed，用raw代码需要对两个相机的img = np_arr.reshape各自进行硬编码。

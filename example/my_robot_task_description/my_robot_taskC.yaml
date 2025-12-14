@@ -1,0 +1,78 @@
+# ==============================================================================
+# 任务定义： my_robot_taskC (双目视觉 + 10维全控制)
+# ==============================================================================
+
+name: my_robot_taskC # 🔥 修改：任务名称更新
+
+defaults:
+  - _self_          
+
+# ------------------------------------------------------------------------------
+# 1. 数据集路径与模型输入规格
+# ------------------------------------------------------------------------------
+
+# 模型期望的输入图像尺寸
+image_shape: [3, 96, 96] 
+
+# 🔥 修改：指向包含 [双摄 + 10维数据] 的新数据集路径
+# (请确保这是你用 convert_mcap_to_officialzarr.py 生成的那个新文件)
+dataset_path: /home/eren/DiffusionPolicy/zarr_data/my_robot_dataC.zarr
+
+# 定义模型输入和输出的形状 (Model Input/Output Contract)
+shape_meta: &shape_meta
+  obs:
+    # --- 相机 1 (主视角) ---
+    image:
+      shape: ${task.image_shape}
+      type: rgb
+    
+    # --- 🔥🔥🔥 关键修改：新增相机 2 (副视角) 🔥🔥🔥 ---
+    # 名字 'image_second' 必须与 Zarr 文件里的 group 名字完全一致！
+    image_second:
+      shape: ${task.image_shape}
+      type: rgb
+
+    # --- 机器人状态 (10维) ---
+    agent_pos:
+      shape: [10]                 
+      type: low_dim               
+  
+  action: 
+    shape: [10]                   
+
+# ------------------------------------------------------------------------------
+# 2. 评估器 (Runner)
+# ------------------------------------------------------------------------------
+env_runner:
+  _target_: diffusion_policy.env_runner.dummy_runner.DummyRunner 
+  max_steps: 0                      
+  n_envs: 0                         
+
+# ------------------------------------------------------------------------------
+# 3. 数据集加载器 (Dataset)
+# ------------------------------------------------------------------------------
+dataset:
+  _target_: diffusion_policy.dataset.zarr_dataset.ZarrDataset 
+  # 🔥 修改：同步更新数据路径
+  dataset_path: /home/eren/DiffusionPolicy/zarr_data/my_robot_dataC.zarr
+  
+  load_to_ram: False
+  
+  horizon: ${horizon}               # 16
+  pad_before: ${eval:'${n_obs_steps}-1'} 
+  pad_after: ${eval:'${n_action_steps}-1'} 
+  seed: 42                          
+  val_ratio: 0.05                   
+  n_obs_steps: ${n_obs_steps}       # 2
+
+# ------------------------------------------------------------------------------
+# 4. 模型保存策略 (Checkpoint)
+# ------------------------------------------------------------------------------
+checkpoint:
+  topk:
+    monitor_key: train_loss         
+    mode: min                       
+    save_top_k: 5                   
+    format_str: "epoch={epoch:03d}-train_loss={train_loss:.3f}.ckpt"
+  save_last_ckpt: True              
+  save_last_snapshot: False

@@ -5,7 +5,7 @@ import shutil
 def move_mcap_files():
     # 1. 定义源目录和目标目录
     source_base_dir = "/home/eren"
-    target_dir = "/home/eren/DiffusionPolicy/mcap"
+    target_dir = "/home/eren/DiffusionPolicy/mcap/mcap_A_or_C"
 
     # 2. 如果目标目录不存在，自动创建
     if not os.path.exists(target_dir):
@@ -37,7 +37,7 @@ def move_mcap_files():
                     print(f"[错误] 移动 {file_name} 失败: {e}")
             else:
                 # 这是一个可选的提示，如果文件夹里没找到对应的文件
-                # print(f"[跳过] 在 {folder_name} 中未找到 {file_name}")
+                print(f"[跳过] 在 {folder_name} 中未找到 {file_name}")
                 pass
 
     print(f"\n操作完成，共移动了 {count} 个文件。")
