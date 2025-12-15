@@ -23,7 +23,7 @@ from scipy.interpolate import interp1d
 # ==============================================================================
 
 # 1. 输入路径 (文件夹)
-INPUT_PATH = '/home/eren/DiffusionPolicy/mcap/'
+INPUT_PATH = '/home/eren/DiffusionPolicy/mcap/mcap_A_or_C/'
 
 # 2. 输出路径
 OUTPUT_ZARR = '/home/eren/DiffusionPolicy/zarr_data/my_robot_dataA.zarr'

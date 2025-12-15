@@ -32,7 +32,7 @@ OUTPUT_ZARR = '/home/eren/DiffusionPolicy/zarr_data/my_robot_dataC.zarr' # 改�
 # 🔥 相机 1 (主相机 - ZED)
 TOPIC_IMG_1 = '/zed/zed_node/rgb/color/rect/image/compressed'
 # 🔥 相机 2 (副相机 - 新增)
-TOPIC_IMG_2 = '/camera/camera/color/image/compressed'
+TOPIC_IMG_2 = '/camera/camera/color/image_rect_raw/compressed'
 
 TOPIC_POSE = '/motion_control/pose_ee_arm_left'
 TOPIC_HEAD = '/head/joint_states'

@@ -404,7 +404,7 @@ diffusion_policy 文件夹内部的东西，尽量别动。 即使有些（如 e
         （1）目前需求（zed2相机+realsense相机+二自由度颈部+末端+夹爪）（录制的是用于反馈的话题，不录制发布指令的话题）：
             ros2 bag record -s mcap -o my_recording1 \
               /zed/zed_node/rgb/color/rect/image/compressed \
-              /camera/camera/color/image/compressed \
+              /camera/camera/color/image_rect_raw/compressed \
               /motion_control/pose_ee_arm_left \
               /head/joint_states \
               /hdas/feedback_gripper_left
@@ -416,14 +416,14 @@ diffusion_policy 文件夹内部的东西，尽量别动。 即使有些（如 e
 31,convert_mcap_to_officialzarr的注意：
             生成的zarr结果给ai看一下是否可用，是否有时间戳没对齐等问题，图片和动作的数据数量是否正常等。
 
-32,颈部关节数据录制的问题：
+32,颈部关节数据录制的问题（已经解决，以后需要注意）：
    关键问题：
 rosbag为什么能录制到/head/joint_states呢？因为逻辑是把VR的角度记录了下来然后把VR数据发送出来。这样录确实解决了录制问题。
    但是等我们训练好需要舵机主动发送角度的时候是不可以的，因为根本没有从电机获取角度，是获取的VR的，但是训练后不需要打开VR，所以机器人无法运动。
    所以我们必须直接从电机获取角度发送出来，因此改进head_driver功能：从舵机中读取角度然后通过head/joint_states发送给ros_agent读取，然后把ros_agent通过head/cmd_pos发出的角度转换成0-4095控制舵机。
      数据录制的时候用control_head_fusion的head/joint_states即可
 
-33，实机执行的问题：
+33，实机执行的问题（已经解决，以后需要注意）：
          <!-- （1），第九维即机器人pitch训练效果不好。基本固定在-8度不变，而录制时在20度左右：
                   原因：DP训练时发现第九维几乎不变，把前八维猜对就决定了动作，所以第九维几乎要放弃了，事实确实如此。
                               解决办法：
@@ -439,5 +439,11 @@ rosbag为什么能录制到/head/joint_states呢？因为逻辑是把VR的角度
         多个相机需要确认谁是主相机，以主相机的时钟为准。
     （2）两个相机的分辨率：
         分辨率不同没关系，最终DP都会压缩成96*96然后开始训练。
-          但是，两个相机的初始画面的分辨率不应该太高，分辨率过高想要读取画面太占内存，应该在ROS驱动层上让相机画面分辨率适中。
+          但是，两个相机的初始画面的分辨率不应该太高，分辨率过高想要读取画面太占内存，应该在ROS驱动层（相机的launch启动文件里把相机启动分辨率调低）让相机画面分辨率适中。
               以后都用compressed，用raw代码需要对两个相机的img = np_arr.reshape各自进行硬编码。
+
+
+
+35,一个画面的可以训练，两个画面的无法训练，请找出解决办法：
+    修改/home/eren/DiffusionPolicy/diffusion_policy/diffusion_policy/dataset/zarr_dataset.py里的定义
+                新增：/home/eren/DiffusionPolicy/diffusion_policy/debug_dataset.py：用来检查DP加载zarr数据时，可以识别到的内容。是否可以识别到zarr文件的全部数据
