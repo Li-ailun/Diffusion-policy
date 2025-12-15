@@ -129,8 +129,32 @@
 11.如何直到训练差不多（无WandB图表的情况下）：
    1,在终端进度条的后面，观察loss=   
                Loss 卡在 0.1 下不去，说明模型没学会。  
+               Loss 到了 0.01以下表明模型ckpt以及收敛甚至精通
                Loss 到了 0.00x 且不动了，说明已经训练好了。
    2,发现 Loss 已经很低（例如 0.002）并且连续 10 个 Epoch 都没有明显下降 时
+   3,loss=0.001：警惕！这通常意味着模型开始记录图像的噪点而不是动作的规律了，实机效果反而会变差（出现高频抖动）。
+            小结：loss=0.005（loss再低可能过拟合）- （0.01可能最规矩）- 0.02（loss高一点可能泛化性更好） 之间结束训练
+
+loss=0.01左右可以开始判断是否可用（看Validation Loss：）：
+      看日志里的 val_loss（验证集 Loss）：
+         （1）Train Loss ≈ 0.01
+                 Val Loss ≈ 0.015 ~ 0.02
+                          解读（理想状态）：模型学会了规律，且对没见过的数据也能预测得很准。
+         （2）Train Loss = 0.01 (甚至 0.005)
+                 Val Loss = 0.1 (甚至更高)
+                          解读（过拟合）：模型是在“死记硬背”训练集，图像无作用，适合固定动作。
+
+
+小结1！！！！：一直训练保留三类：
+          第一类：train loss和al loss 近似相等且为0.02以下的；
+          第二类：train loss为0.01以下，val loss没有超过train loss 五倍以上（会过拟合）
+          第三类：最新保留的模型
+      实机运行这三类ckpt，观察哪个模型泛化性好，哪个动作记得好
+
+小结2！！！！：Train Loss 继续下降（甚至接近 0），但 Val Loss 不再下降，甚至开始反弹上升的情况停止训练，其他情况均有训练的价值，价值不同而已。
+
+小结3！！！！：
+        Val Loss / Train Loss 。当这个倍数超过 3 倍甚至达到 4 倍时（小结2的详细描述），Sim2Real（上真机）的效果通常会很差。机器人会变得非常“脆”，稍微一点干扰就会导致动作变形。
 
 
 
@@ -142,7 +166,7 @@
   dataloader.num_workers=8 \
   val_dataloader.num_workers=0 
    -->
-
+多个相机时：数据翻倍，所以num_workers=2/4才可以正常持续运行。
 
 13,zarr的生成要求：
    对mcap里的目标输入图像和动作话题需要明确，把这些话题提取成zarr，交给DP训练出模型权重，导入inference_node.py中，inference_node.py内输入的图像（话题和图像格式必须一样）和发出的指令信息（话题可以不一样，但是指令格式和信息必须一样）必须和输入完全一样。
@@ -163,7 +187,7 @@ Diffusion Policy 的训练框架支持 “断点续训” (Resume Training)。
                                              HF_ENDPOINT=https://hf-mirror.com python train.py \
                                              --config-name=train_diffusion_unet_hybrid_workspace \
                                              task=my_robot_taskB \
-                                             hydra.run.dir='/home/eren/DiffusionPolicy/diffusion_policy/data/outputs/2025.12.13/20.09.43_train_diffusion_unet_hybrid_my_robot_taskB' \
+                                             hydra.run.dir='/home/eren/DiffusionPolicy/diffusion_policy/data/outputs/2025.12.15/20.56.44_train_diffusion_unet_hybrid_my_robot_taskC' \
                                              training.resume=True \
                                              dataloader.num_workers=8 \
                                              val_dataloader.num_workers=0
@@ -388,8 +412,11 @@ diffusion_policy 文件夹内部的东西，尽量别动。 即使有些（如 e
           输出端 (Action)：必须把 头部关节动作 加入到 action （输出）中。
                      输出 = 机械臂动作(7) + 头部动作(2)
                      训练数据：您录制数据时，操作员必须表现出“为了看清物体而转头”的行为逻辑，而不仅仅是随机晃动。
-  小结：不光这个问题，对于数据，只要有变化的数据，都必须进行输入，最好还有输出。
-                     最终成为：若干图像到所有动作的映射。
+
+  <!-- 
+  小结：不光这个问题，对于数据，只要有变化的数据，都必须对他们进行输入和输出的数据录制。
+                     最终成为：若干图像到所有动作的映射。 
+                     -->
 
 28.数据录制时画面问题：
       相机没有问题的情况下最先应该怀疑图像太大，不应该使用raw，应该改成使用compressed再使用check_visualize_zarr播放来确认图像是否可用（无卡顿，帧率正常，无画面割裂）。
@@ -447,4 +474,13 @@ rosbag为什么能录制到/head/joint_states呢？因为逻辑是把VR的角度
 35,一个画面的可以训练，两个画面的无法训练，请找出解决办法：
     修改/home/eren/DiffusionPolicy/diffusion_policy/diffusion_policy/dataset/zarr_dataset.py里的定义
                 新增脚本：/home/eren/DiffusionPolicy/diffusion_policy/debug_dataset.py：用来检查DP加载zarr数据时，可以识别到的内容。是否可以识别到zarr文件的全部数据
-                小结：加相机需要修改补充zarr_dataset.py里的定义
+                小结：加相机需要修改补充zarr_dataset.py里的定义,让DP加载zarr数据时可以读取全部输入（所有相机和数据信息）
+
+
+36.模型仅记忆动作忽视视觉（记住动作即可完成任务）：
+          录数据时：动作基本固定，训练时模型记住动作即可完成任务，于是忽视视觉。
+
+   模型依靠视觉执行动作（需要依赖图像里的变量才可以启动任务）：
+          录数据时：任务起点过程不是固定的，必须依赖视觉才行
+                 例如：    
+                    起点固定、待抓取物体位置随机、放置物体终点固定

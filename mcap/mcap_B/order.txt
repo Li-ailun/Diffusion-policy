@@ -1,0 +1,10 @@
+录制了：
+zed2相机+二自由度颈部+末端）（录制的是用于反馈的话题，不录制发布指令的话题）：
+            ros2 bag record -s mcap -o my_recording1 \
+              /zed/zed_node/rgb/color/rect/image/compressed \
+              /motion_control/pose_ee_arm_left \
+              /head/joint_states \
+              
+
+
+场景：圆周运动
