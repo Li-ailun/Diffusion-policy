@@ -446,4 +446,5 @@ rosbag为什么能录制到/head/joint_states呢？因为逻辑是把VR的角度
 
 35,一个画面的可以训练，两个画面的无法训练，请找出解决办法：
     修改/home/eren/DiffusionPolicy/diffusion_policy/diffusion_policy/dataset/zarr_dataset.py里的定义
-                新增：/home/eren/DiffusionPolicy/diffusion_policy/debug_dataset.py：用来检查DP加载zarr数据时，可以识别到的内容。是否可以识别到zarr文件的全部数据
+                新增脚本：/home/eren/DiffusionPolicy/diffusion_policy/debug_dataset.py：用来检查DP加载zarr数据时，可以识别到的内容。是否可以识别到zarr文件的全部数据
+                小结：加相机需要修改补充zarr_dataset.py里的定义

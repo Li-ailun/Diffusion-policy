@@ -1,4 +1,4 @@
-########检查DP加载zarr数据时，可以识别到的内容。
+########检查DP加载zarr（给定zarr具体地址）数据时，可以识别到的内容。
 
 import inspect
 import sys

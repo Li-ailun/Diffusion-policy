@@ -1,4 +1,6 @@
 #############double camera or single camera
+######其中副相机的数据名称必须固定为：image_second
+######加入第三个相机时还要继续定义新的名称例如：image_third
 
 ## 因为数据长度不对齐、库版本冲突等所以创建了zarr_dataset.py
 ## 2025-12-15 Modified for Dual Camera Support (image + image_second)
