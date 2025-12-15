@@ -20,7 +20,7 @@ import os
 
 # ================= CONFIG =================
 # 指向你的新 Zarr 文件路径
-ZARR_PATH = '/home/eren/DiffusionPolicy/zarr_data/my_robot_dataC_final.zarr'
+ZARR_PATH = '/home/eren/DiffusionPolicy/zarr_data/my_robot_dataD.zarr'
 # 播放速度 (FPS)
 FPS = 15 
 # 图像缩放倍率 (方便看清细节)

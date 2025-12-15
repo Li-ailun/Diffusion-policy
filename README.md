@@ -484,3 +484,10 @@ rosbag为什么能录制到/head/joint_states呢？因为逻辑是把VR的角度
           录数据时：任务起点过程不是固定的，必须依赖视觉才行
                  例如：    
                     起点固定、待抓取物体位置随机、放置物体终点固定
+
+
+37.DP训练的数据类型（动作，图像，深度图，雷达）：
+        using obs modality: low_dim with keys: ['agent_pos']            ：Low_dim (低维状态)：关节角度、速度。
+        using obs modality: rgb with keys: ['image_second', 'image']    ：RGB (彩色图像)：主相机、副相机等单个或多个相机。
+        using obs modality: depth with keys: []                         ：Depth (深度图)：立体视觉。
+        using obs modality: scan with keys: []                          ：Scan (雷达)：导航雷达。

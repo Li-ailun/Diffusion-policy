@@ -59,7 +59,7 @@ from diffusion_policy.policy.base_image_policy import BaseImagePolicy
 # ==============================================================================
 
 # 1. 模型路径 (⚠️ 必须是双目训练出来的新模型)
-CHECKPOINT_PATH = '/home/eren/DiffusionPolicy/diffusion_policy/data/outputs/YOUR_DUAL_CAM_TRAINING/checkpoints/best.ckpt'
+CHECKPOINT_PATH = '/home/eren/DiffusionPolicy/diffusion_policy/data/outputs/2025.12.15/20.56.44_train_diffusion_unet_hybrid_my_robot_taskC/checkpoints/epoch=0150-train_loss=0.007.ckpt'
 
 # 2. 控制参数
 MAX_STEPS = 16   
@@ -78,6 +78,7 @@ DDIM_STEPS = 15
 # 5. 🛡️ 安全限制参数 (电子围栏 - 10维)
 LIMIT_X_MIN = -0.1  
 LIMIT_Y_MAX = 0.6   
+#单位：弧度 （1弧度=57.3度）（目标角度/57.3=目标弧度）---
 LIMIT_HEAD_YAW   = 1.6   
 LIMIT_HEAD_PITCH_UP = -0.35 
 LIMIT_HEAD_PITCH_DOWN = 1.4 
