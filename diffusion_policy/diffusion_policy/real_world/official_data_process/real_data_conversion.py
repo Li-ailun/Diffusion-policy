@@ -1,3 +1,6 @@
+# 这段代码定义了一个名为 real_data_to_replay_buffer 的函数，其主要作用是将真机采集的原始数据（通常由存储低维数据的 Zarr 文件和存储视觉数据的 MP4 视频文件组成）转换并整合为一个统一的、包含解码后图像数据的 ReplayBuffer 对象（底层通常是 Zarr 存储）。
+
+# 这种转换通常是为了在训练深度学习模型（如 Diffusion Policy）时，能够以极高的效率随机读取图像帧，而不需要在训练循环中实时解码 MP4 视频。
 from typing import Sequence, Tuple, Dict, Optional, Union
 import os
 import pathlib

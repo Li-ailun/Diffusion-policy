@@ -1,3 +1,7 @@
+# 这段代码定义了一个名为 RTDEInterpolationController 的 Python 类，其核心作用是通过插值算法实现对优傲机器人（Universal Robots, UR）的高频、平滑实时控制。
+
+# 它被设计为一个独立的多进程（multiprocessing.Process），以隔离主程序的计算负载（如深度学习推理），确保向机器人发送指令的频率稳定且延迟低。
+
 import os
 import time
 import enum

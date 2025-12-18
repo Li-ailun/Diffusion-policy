@@ -1,3 +1,9 @@
+# 这是一个用于真机数据采集和环境交互的核心类（RealEnv），通常用于 Diffusion Policy 的真机实验环节。
+
+# 它的主要作用是将**机器人（Robot）和多路摄像头（Realsense）**封装成一个统一的“环境（Environment）”，让上层代码（无论是数据采集脚本还是推理脚本）可以像操作仿真环境一样简单地操作真机。
+
+# 以下是它具体的 4 大核心功能：
+
 from typing import Optional
 import pathlib
 import numpy as np
@@ -5,7 +11,7 @@ import time
 import shutil
 import math
 from multiprocessing.managers import SharedMemoryManager
-from diffusion_policy.real_world.rtde_interpolation_controller import RTDEInterpolationController
+from diffusion_policy.diffusion_policy.real_world.official_inference.rtde_interpolation_controller import RTDEInterpolationController
 from diffusion_policy.real_world.multi_realsense import MultiRealsense, SingleRealsense
 from diffusion_policy.real_world.video_recorder import VideoRecorder
 from diffusion_policy.common.timestamp_accumulator import (

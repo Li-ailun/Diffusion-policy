@@ -1,3 +1,9 @@
+# 这段代码定义了一个名为 KeystrokeCounter 的类，它的主要作用是 实时监听并统计键盘按键事件。
+
+# 由于它继承自 pynput.keyboard.Listener 并使用了线程锁 (Lock)，它是一个 线程安全 的工具，非常适合在主循环（如机器人控制循环或数据录制循环）中非阻塞地获取键盘输入。
+
+# 以下是代码的详细功能拆解：
+
 from pynput.keyboard import Key, KeyCode, Listener
 from collections import defaultdict
 from threading import Lock

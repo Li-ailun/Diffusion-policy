@@ -2,4 +2,4 @@
 
 这里面的 shared_memory_queue.py, shared_ndarray.py 等是 Python 多进程通信的基础组件。
 
-你的 DataLoader（数据加载）和真机推理时的多进程控制（相机读取进程 vs 控制进程）全靠它们活着。删了代码立马崩。
+你的 DataLoader（数据加载）和官方的真机推理时的多进程控制（相机读取进程 vs 控制进程）全靠它们活着。删了代码立马崩。

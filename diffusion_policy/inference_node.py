@@ -49,8 +49,10 @@ import zmq
 import pickle    
 import hydra     
 
-# 引入官方的高精度睡眠工具，替换下面的time.sleep(0.1)
+# 引入官方的高精度睡眠工具
 from diffusion_policy.common.precise_sleep import precise_sleep
+# 🔥 [新增] 引入官方观测处理函数 (自动 Resize, Crop, Normalize)
+from diffusion_policy.common.real_inference_util import get_real_obs_dict
 
 # DDIM 调度器
 from diffusers.schedulers.scheduling_ddim import DDIMScheduler
@@ -68,8 +70,7 @@ CHECKPOINT_PATH = '/home/eren/DiffusionPolicy/diffusion_policy/data/outputs/2025
 MAX_STEPS = 16   
 EXEC_STEPS = 8   
 CONTROL_RATE = 10.0 
-IMG_SIZE = (96, 96) # 所有相机统一缩放到此尺寸
-ZMQ_PORT = 6666  
+
 
 # 3. 图像解码开关
 IS_COMPRESSED_IMAGE = True    
@@ -81,7 +82,7 @@ DDIM_STEPS = 15
 # 5. 🛡️ 安全限制参数 (电子围栏 - 10维)
 LIMIT_X_MIN = -0.1  
 LIMIT_Y_MAX = 0.6   
-#单位：弧度 （1弧度=57.3度）（目标角度/57.3=目标弧度）---
+#单位：弧度
 LIMIT_HEAD_YAW   = 1.6   
 LIMIT_HEAD_PITCH_UP = -0.35 
 LIMIT_HEAD_PITCH_DOWN = 1.4 
@@ -97,6 +98,7 @@ class InferenceClient:
         print("🔌 正在连接 ROS Bridge (ros_agent.py)...")
         self.context = zmq.Context()
         self.socket = self.context.socket(zmq.REQ) 
+        # ⚠️ 确保这里和 ros_agent.py 一致 (使用 IPC)
         self.socket.connect("ipc:///tmp/ros_dp_socket")
         print("✅ ZMQ 连接建立成功！")
         
@@ -139,83 +141,99 @@ class InferenceClient:
             self.policy.num_inference_steps = DDIM_STEPS 
             print(f"🚀 已启用 DDIM 加速 (Steps: {DDIM_STEPS})")
 
-        # --- 3. 初始化缓冲区 (新增第二路图像队列) ---
+        # --- 3. 初始化缓冲区 ---
         self.n_obs_steps = self.cfg.n_obs_steps
-        
-        # 主相机队列
         self.obs_image_deque = collections.deque(maxlen=self.n_obs_steps)
-        # 🔥 新增：副相机队列
         self.obs_image_second_deque = collections.deque(maxlen=self.n_obs_steps)
-        # 状态队列 (10维)
         self.obs_state_deque = collections.deque(maxlen=self.n_obs_steps)
-        
         self.action_queue = collections.deque(maxlen=MAX_STEPS)
         
         print(f"🚀 模型就绪! 双目视觉 + 10自由度控制")
 
-    def process_image(self, img_bytes):
-        """辅助函数：处理单张图像 (解码 -> Resize -> CHW -> Norm)"""
+    def decode_image(self, img_bytes):
+        """
+        🔥 [修改] 仅解码，不进行 Resize/Normalize。
+        返回 RGB 格式的原始分辨率图像 (H, W, C) uint8
+        """
+        if img_bytes is None: return None
         np_arr = np.frombuffer(img_bytes, np.uint8)
         
         if IS_COMPRESSED_IMAGE:
+            # imdecode 默认返回 BGR
             img = cv2.imdecode(np_arr, cv2.IMREAD_COLOR)
             if img is None: return None
         else:
             try:
-                # 注意：如果两个相机 raw 分辨率不一样，这里需要写逻辑判断
+                # 如果是 Raw bytes，需要根据你相机的原始分辨率 reshape
+                # 例如 Zed 可能不是 480x848，请根据实际情况调整
+                # 这里假设传入的是已经编码过的 CompressedImage，通常走上面那个分支
                 img = np_arr.reshape((480, 848, 3)) 
             except ValueError: return None
         
-        try:
-           img = cv2.resize(img, IMG_SIZE)
-           img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB) 
-           img = np.moveaxis(img, -1, 0) 
-           img = img.astype(np.float32) / 255.0
-        except Exception: return None
-        
+        # ⚠️ 关键：转为 RGB。官方 get_real_obs_dict 默认不做颜色转换，所以这里要先转好。
+        img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
         return img
 
     def get_observation(self):
-        """获取数据: Img1 + Img2 + 10维 Pose"""
+        """
+        🔥 [修改] 使用官方 get_real_obs_dict 进行标准化处理
+        """
         self.socket.send(b"GET_OBS")
         data = self.socket.recv_pyobj()
         if data is None:
             return None, None, None
         
-        # 1. 处理主相机
-        img1 = self.process_image(data['img'])
-        if img1 is None: return None, None, None
+        # 1. 解码出原始图像 (Raw RGB, uint8)
+        raw_img1 = self.decode_image(data['img'])
+        if raw_img1 is None: return None, None, None
 
-        # 2. 🔥 处理副相机 (key 必须和 ros_agent 发送的一致)
-        # 假设 ros_agent 发送的 key 是 'img_second'
         if 'img_second' not in data:
             print("❌ 错误: ZMQ 数据中缺少 'img_second'")
             return None, None, None
             
-        img2 = self.process_image(data['img_second'])
-        if img2 is None: return None, None, None
+        raw_img2 = self.decode_image(data['img_second'])
+        if raw_img2 is None: return None, None, None
         
-        # 返回: img1, img2, 10维 pose
-        return img1, img2, data['pose'] 
+        raw_pose = data['pose'] # 10维向量
+
+        # 2. 构造符合官方函数要求的字典
+        # ⚠️ 必须增加时间维度 T=1: (H,W,C) -> (1,H,W,C)
+        env_obs = {
+            'image': raw_img1[None, ...], 
+            'image_second': raw_img2[None, ...],
+            'agent_pos': raw_pose[None, ...]
+        }
+
+        # 3. ✨ 调用官方函数一键处理 ✨
+        # 它会自动读取 self.cfg.task.shape_meta 来决定缩放到多少 (比如 96x96)
+        # 并自动完成归一化 (/255.0) 和通道变换 (HWC->CHW)
+        obs_dict = get_real_obs_dict(
+            env_obs=env_obs, 
+            shape_meta=self.cfg.task.shape_meta
+        )
+
+        # 4. 取出处理好的数据 (移除时间维度)
+        # img1 已经是 (C, H, W) float32
+        img1 = obs_dict['image'][0]
+        img2 = obs_dict['image_second'][0]
+        pose = obs_dict['agent_pos'][0]
+        
+        return img1, img2, pose 
 
     def send_action(self, action):
         """发送 10维 动作 (逻辑不变)"""
-        
-        # === 🛡️ 1. 机械臂安全检查 ===
+        # === 🛡️ 安全检查 (逻辑保持不变) ===
         if action[0] < LIMIT_X_MIN or action[1] > LIMIT_Y_MAX:
-            print(f"🛑 手臂拦截: {action[:2]}")
+            # print(f"🛑 手臂拦截: {action[:2]}")
             return
 
-        # === 🛡️ 2. 头部安全检查 ===
         if len(action) >= 9:
             head_yaw, head_pitch = action[7], action[8]
             if abs(head_yaw) > LIMIT_HEAD_YAW: return
             if head_pitch < LIMIT_HEAD_PITCH_UP or head_pitch > LIMIT_HEAD_PITCH_DOWN: return
 
-        # === 🛡️ 3. 夹爪安全检查 ===
         if len(action) >= 10:
             gripper_val = action[9]
-            # 截断到安全范围
             action[9] = max(LIMIT_GRIPPER_MIN, min(LIMIT_GRIPPER_MAX, gripper_val))
 
         try:
@@ -228,30 +246,24 @@ class InferenceClient:
     def run(self):
         print("🔄 进入双目 10-DOF 推理循环 (高精度模式)...")
 
-        # 设定目标周期 (0.1秒)
         dt = 1.0 / CONTROL_RATE
-        
-        # 记录起点
         t_start = time.monotonic()
         
         while True:
-            # 1. 计算这一轮应该在什么时候结束 (目标时刻)
             t_end = t_start + dt
-
             self.loop_count += 1 
 
-            # === 原有的业务逻辑 (保持不变) ===
-            # 1. 获取数据
+            # 1. 获取数据 (已通过官方函数处理)
             img1, img2, pose = self.get_observation()
+            
             if img1 is None:
                 if self.loop_count % 20 == 0: print("⏳ 等待完整 ROS 数据...")
-                # 这里可以用普通sleep，因为还没开始推理
                 time.sleep(0.1) 
-                # 💡 如果数据没来，重置时间起点，防止累积延迟
                 t_start = time.monotonic() 
                 continue
             
-            # 2. 填充缓冲区 (略...)
+            # 2. 填充缓冲区
+            # 注意：get_observation 返回的已经是 Tensor 友好的 numpy 格式
             if len(self.obs_image_deque) == 0:
                 for _ in range(self.n_obs_steps):
                     self.obs_image_deque.append(img1)
@@ -262,19 +274,25 @@ class InferenceClient:
                 self.obs_image_second_deque.append(img2)
                 self.obs_state_deque.append(pose)
             
-            # 3. 推理 (略...)
+            # 3. 推理
             if len(self.action_queue) == 0:
-                # (推理代码保持不变...)
-                # ...
-                # ...
+                # 构造输入字典
                 obs_dict = {
                     'image': torch.from_numpy(np.stack(self.obs_image_deque)).unsqueeze(0).to(self.device),
                     'image_second': torch.from_numpy(np.stack(self.obs_image_second_deque)).unsqueeze(0).to(self.device),
                     'agent_pos': torch.from_numpy(np.stack(self.obs_state_deque)).unsqueeze(0).to(self.device)
                 }
-                with torch.no_grad():
-                    action_dict = self.policy.predict_action(obs_dict)
+                
+                try:
+                    with torch.no_grad():
+                        action_dict = self.policy.predict_action(obs_dict)
+                except RuntimeError as e:
+                    print(f"❌ 推理错误: {e}")
+                    time.sleep(1)
+                    continue
+                
                 pred = action_dict['action'].cpu().numpy().squeeze(0)
+                
                 for i in range(EXEC_STEPS):
                     self.action_queue.append(pred[i])
 
@@ -285,24 +303,16 @@ class InferenceClient:
             if self.loop_count % 10 == 0:
                 print(f"✅ [Step {self.loop_count}] Arm:{action[:3]} | Dual-Cam Active")
 
-            # === 🔥 修正后的时间控制逻辑 ===
-            
-            # 计算当前时间和目标时间的差值
+            # === 时间控制 ===
             t_now = time.monotonic()
             remaining_time = t_end - t_now
 
-            # 如果还有剩余时间，就睡一会儿
             if remaining_time > 0:
                 precise_sleep(remaining_time)
             else:
-                # 如果剩余时间 < 0，说明推理太慢了，已经超时了！
-                # 这种情况下不睡，直接进入下一轮，尽力追赶
-                # 只有超时非常严重时才警告，避免刷屏
                 if remaining_time < -0.02: 
                     print(f"⚠️ 警告: 循环超时 {abs(remaining_time)*1000:.1f}ms")
 
-            # 更新下一轮的起点
-            # 技巧：使用 t_end 而不是 t_now，可以消除长期漂移误差
             t_start = t_end
 
 if __name__ == "__main__":

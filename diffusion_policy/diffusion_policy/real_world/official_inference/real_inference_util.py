@@ -1,3 +1,7 @@
+# 不管训练的模型是输入什么图像的分辨率，都可以进行推理，目前我自己的inference是需要96*96固定的分辨率。
+# 但是，如果你想让代码更健壮（推荐）， 可以用这个函数替换掉你手写的 process_image。
+# 这样以后无论你训练什么分辨率的模型（224x224, 84x84），推理代码都不用改，它会自动适应。
+# 已修改
 from typing import Dict, Callable, Tuple
 import numpy as np
 from diffusion_policy.common.cv2_util import get_image_transform

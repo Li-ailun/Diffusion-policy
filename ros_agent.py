@@ -54,13 +54,14 @@ TOPIC_ACTION      = '/motion_target/target_pose_arm_left'
 TOPIC_HEAD_CMD    = '/head/cmd_pos'
 TOPIC_GRIPPER_CMD = '/motion_target/target_position_gripper_left' 
 
-# 3. ZMQ 配置
-ZMQ_PORT = 6666
-
 # 4. 关节名称配置
 HEAD_JOINT_NAMES = ['joint_yaw', 'joint_pitch']
 GRIPPER_JOINT_NAME_FB = 'gripper_left_joint' 
 GRIPPER_JOINT_NAME_CMD = 'R1PRO_left_gripper_joint' 
+
+# Alpha = 1.0: 完全不插值。新指令一来，机器人立马跳过去（就是你现在的样子）。
+# Alpha = 0.1: 非常平滑，有点“肉”。机器人会像在水里运动一样，慢悠悠地跟上目标。
+# Alpha = 0.2 ~ 0.3: 推荐值。对于 10Hz -> 100Hz 的转换，这个区间通常能在“平滑”和“跟手”之间找到平衡。
 
 # ==============================================================================
 
@@ -80,6 +81,11 @@ class BridgeNode(Node):
         self.latest_pose_msg = None  # 7维
         self.latest_head_msg = None  # 2维
         self.latest_gripper_msg = None # 1维
+
+        # 🔥🔥🔥 [新增] 插值专用变量
+        self.target_action = None  # 远期目标 (从 DP 模型收到的)
+        self.current_action = None # 当前指令 (发送给机器人的)
+        self.alpha = 0.2           # 平滑系数 (0.1~0.3 越小越平滑，但也越有延迟)
         
         # --- 2. ROS 订阅者 (Subscribers) ---
         
@@ -198,18 +204,46 @@ class BridgeNode(Node):
                     }
                     self.socket.send_pyobj(data)
             
-            # --- 执行动作 (ACTION) ---
+           # [处理 ACTION 请求] -> 🔥 这里只更新目标，不直接发布！
             elif message.startswith(b"ACTION"):
                 try:
-                    action = pickle.loads(message[6:]) 
-                    self.publish_action(action)
+                    new_action = pickle.loads(message[6:])
+                    
+                    # 更新目标
+                    self.target_action = new_action
+                    
+                    # 如果是第一次收到指令，直接对齐，防止机器人猛跳
+                    if self.current_action is None:
+                        self.current_action = new_action
+                        
                     self.socket.send(b"OK")
                 except:
                     self.socket.send(b"ERR")
-
+                    
+        except zmq.Again:
+            # 没有收到 ZMQ 消息时，什么都不做，继续往下执行插值逻辑
+            pass
         except Exception as e:
             self.get_logger().error(f"ZMQ Error: {e}")
 
+        # --- 2. 🔥 动作平滑插值 & 发布 (每一帧都运行) ---
+        if self.target_action is not None and self.current_action is not None:
+            # 计算差值：(目标 - 当前)
+            diff = self.target_action - self.current_action
+            
+            # 核心公式：当前 = 当前 + 差值 * 平滑系数
+            # 这就是“切碎”的过程。比如 alpha=0.1，每次只走差距的 10%。
+            self.current_action = self.current_action + diff * self.alpha
+            
+            # 🔥 特殊处理：四元数 (3,4,5,6位) 需要归一化！
+            # 否则插值后模长不为1，机器人会报错或姿态乱飘
+            quat = self.current_action[3:7]
+            norm = np.linalg.norm(quat)
+            if norm > 1e-6:
+                self.current_action[3:7] = quat / norm
+
+            # 发布平滑后的指令
+            self.publish_action(self.current_action)
     # ==================================================================
     #    👄 动作分发 (发布指令)
     # ==================================================================

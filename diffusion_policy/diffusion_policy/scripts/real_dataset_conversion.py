@@ -12,7 +12,7 @@ import pathlib
 import zarr
 import cv2
 import threadpoolctl
-from diffusion_policy.real_world.real_data_conversion import real_data_to_replay_buffer
+from diffusion_policy.diffusion_policy.real_world.official_data_process.real_data_conversion import real_data_to_replay_buffer
 
 @click.command()
 @click.option('--input', '-i',  required=True)
