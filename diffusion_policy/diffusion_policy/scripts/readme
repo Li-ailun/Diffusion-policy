@@ -1,0 +1,21 @@
+这里面有很多针对特定仿真任务的数据转换脚本，是清理的重点。
+
+🛡️ 建议保留 (通用工具)：
+
+episode_lengths.py (查看数据长度)
+
+real_dataset_conversion.py (处理真机数据)
+
+robomimic_dataset_... 开头的文件 (格式转换工具)
+
+🗑️ 放心删除 (仿真任务)：
+
+bet_blockpush_conversion.py
+
+blockpush_abs_conversion.py
+
+generate_bet_blockpush.py
+
+real_pusht_metrics.py (PushT 任务指标)
+
+real_pusht_successrate.py

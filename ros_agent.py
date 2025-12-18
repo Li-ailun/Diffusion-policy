@@ -71,7 +71,7 @@ class BridgeNode(Node):
         # --- 1. ZMQ 服务端初始化 ---
         self.zmq_context = zmq.Context()
         self.socket = self.zmq_context.socket(zmq.REP)
-        self.socket.bind(f"tcp://*:{ZMQ_PORT}")
+        self.socket.bind("ipc:///tmp/ros_dp_socket")
         
         # 缓冲区：存储最新接收到的 ROS 消息
         self.latest_img_main_msg = None # 主图

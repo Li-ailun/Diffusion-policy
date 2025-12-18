@@ -1,0 +1,30 @@
+Runner 负责在训练过程中“跑一遍游戏”来验证模型好坏。但在真机训练中，我们没法让机器人自己在旁边跑（除非你有数字孪生），所以这些 Runner 基本上是用不上的。
+
+🛡️ 必须保留 (基类)：
+
+base_image_runner.py
+
+base_lowdim_runner.py
+
+
+dummy_runner.py(自己写的)
+
+
+⚠️ 建议保留：
+
+robomimic_image_runner.py
+
+robomimic_lowdim_runner.py
+
+🗑️ 放心删除：
+
+blockpush_lowdim_runner.py
+
+
+kitchen_lowdim_runner.py
+
+pusht_image_runner.py
+
+pusht_keypoints_runner.py
+
+real_pusht_image_runner.py

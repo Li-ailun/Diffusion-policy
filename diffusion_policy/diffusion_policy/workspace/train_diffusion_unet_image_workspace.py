@@ -1,3 +1,4 @@
+# 如果你想尝试“纯视觉”训练（不输入关节角度，只看图），就用这个
 if __name__ == "__main__":
     import sys
     import os

@@ -1,3 +1,4 @@
+# 【核心】 PyTorch 的辅助工具。
 from typing import Dict, Callable, List
 import collections
 import torch

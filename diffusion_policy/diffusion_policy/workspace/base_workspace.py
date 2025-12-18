@@ -1,3 +1,5 @@
+# 所有训练脚本的父类。删了它，所有训练都会报错。
+
 from typing import Optional
 import os
 import pathlib

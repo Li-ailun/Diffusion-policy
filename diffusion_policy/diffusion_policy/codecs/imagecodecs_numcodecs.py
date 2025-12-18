@@ -1,3 +1,4 @@
+# 这是配合 Zarr 数据集使用的。你的 image 和 image_second 数据存储在 Zarr 里，解压图片数据全靠它。删了它，数据就读不出来了。
 
 # imagecodecs/numcodecs.py
 

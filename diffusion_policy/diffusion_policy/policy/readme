@@ -1,0 +1,27 @@
+这里存放各种算法的具体逻辑。你只用 Diffusion UNet，其他的都建议保留。
+
+🛡️ 必须保留 (你的核心)：
+
+base_image_policy.py (基类)
+
+base_lowdim_policy.py (基类)
+
+diffusion_unet_hybrid_image_policy.py (绝对核心，你现在的配置就在用这个)
+
+diffusion_unet_image_policy.py (纯图像版，建议保留备用)
+
+diffusion_unet_lowdim_policy.py (纯动作版，建议保留备用)
+
+robomimic_image_policy.py (很多视觉编码器逻辑依赖它，保留)
+
+robomimic_lowdim_policy.py (保留)
+
+🗑️ 建议保留 (其他算法)：
+
+bet_lowdim_policy.py (BET 算法)
+
+diffusion_transformer_... 开头的所有文件 (Transformer 架构，你没用)
+
+diffusion_unet_video_policy.py (处理视频流的策略，通常用不到)
+
+ibc_dfo_... 开头的所有文件 (IBC 算法)

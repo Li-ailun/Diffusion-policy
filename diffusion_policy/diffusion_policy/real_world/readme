@@ -1,0 +1,7 @@
+这个文件夹里的东西非常有价值。虽然有些你现在可能没用到（比如 spacemouse 3D鼠标），但它们是真机调试的瑞士军刀。
+
+🛡️ 建议全部保留！
+
+特别是 real_inference_util.py, real_env.py, video_recorder.py，这些是你真机推理脚本的幕后英雄。
+
+即使你不用 spacemouse.py，删了它可能会导致某些 import 报错，反正它们不占地方，留着最安全。

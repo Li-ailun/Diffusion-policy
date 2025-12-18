@@ -1,3 +1,4 @@
+# 【真机核心】 你的真机推理循环需要精准的频率控制（比如 10Hz），全靠这个脚本控制时间。
 import time
 
 def precise_sleep(dt: float, slack_time: float=0.001, time_func=time.monotonic):

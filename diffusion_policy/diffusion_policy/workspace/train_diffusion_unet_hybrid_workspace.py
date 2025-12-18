@@ -1,3 +1,5 @@
+# 这正是你现在用的脚本！ 你的训练命令指定的就是它。它负责协调 UNet 模型、Hybrid 数据加载和真机环境。
+
 if __name__ == "__main__":
     import sys
     import os

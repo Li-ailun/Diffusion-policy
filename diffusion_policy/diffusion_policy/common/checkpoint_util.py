@@ -1,3 +1,4 @@
+# 【核心】 负责保存和加载 .ckpt 模型文件。
 from typing import Optional, Dict
 import os
 

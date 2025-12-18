@@ -1,3 +1,24 @@
+# 这个脚本里定义了如何遍历、展平、映射这种结构的函数。你的 BaseImageDataset（数据加载）和 BaseWorkspace（训练逻辑）在处理 Batch 数据时，几乎每一步都在调用它。删了它，数据流直接断裂。
+
+# nested_dict_util.py (嵌套字典工具)
+# 状态：🛡️ 必须保留
+
+# 原因：
+
+# 你的数据结构是典型的嵌套字典：
+
+# Python
+
+# data = {
+#     'obs': {
+#         'image': [...],
+#         'image_second': [...],
+#         'agent_pos': [...]
+#     },
+#     'action': [...]
+# }
+
+
 import functools
 
 def nested_dict_map(f, x):

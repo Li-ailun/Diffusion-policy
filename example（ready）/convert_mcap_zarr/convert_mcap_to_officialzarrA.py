@@ -23,10 +23,11 @@ from scipy.interpolate import interp1d
 # ==============================================================================
 
 # 1. 输入路径 (文件夹)
-INPUT_PATH = '/home/eren/DiffusionPolicy/mcap/mcap_A_or_C/'
+# INPUT_PATH = '/home/eren/DiffusionPolicy/mcap/mcap_A_or_C/'
+INPUT_PATH = '/home/eren/DiffusionPolicy/mcap/mcap_D/'
 
 # 2. 输出路径
-OUTPUT_ZARR = '/home/eren/DiffusionPolicy/zarr_data/my_robot_dataA.zarr'
+OUTPUT_ZARR = '/home/eren/DiffusionPolicy/zarr_data/my_robot_dataE.zarr'
 
 # 3. Topic 设置
 TOPIC_IMG  = '/zed/zed_node/rgb/color/rect/image/compressed'

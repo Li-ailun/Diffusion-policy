@@ -1,3 +1,4 @@
+# 【核心】 你的视觉编码器（ResNet）是调用 Robomimic 库的，这两个文件是桥梁。
 import numpy as np
 import copy
 

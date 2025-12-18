@@ -1,4 +1,5 @@
 ########检查DP加载zarr（给定zarr具体地址）数据时，可以识别到的内容。
+# 虽然不是训练必须，但当你录了新数据，想快速看看 image 和 image_second 对不对齐，或者数据能不能读出来时，这个脚本是你的救命稻草。
 
 import inspect
 import sys

@@ -1,3 +1,4 @@
+# 【核心】 负责图像处理（Resize, Crop），推理时处理你的摄像头画面必用。
 from typing import Tuple
 import math
 import cv2

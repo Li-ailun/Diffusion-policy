@@ -1,0 +1,13 @@
+这里定义了各种神经网络架构。
+
+🛡️ 必须保留：
+
+common/ (通用组件)
+
+diffusion/ (Diffusion Policy 的核心算法)
+
+vision/ (ResNet 等视觉骨干网络)
+
+🗑️ 建议保留：
+
+bet/ (这是另一种叫 Behavior Transformer 的算法，你没用它，但留着吧)

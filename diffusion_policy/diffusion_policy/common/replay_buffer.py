@@ -1,3 +1,4 @@
+# 【核心】 负责管理内存中的数据 buffer。
 from typing import Union, Dict, Optional
 import os
 import math

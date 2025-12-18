@@ -1,3 +1,4 @@
+# 【【核心】 负责写日志，没它你根本看不到 Loss 曲线。
 from typing import Optional, Callable, Any, Sequence
 import os
 import copy

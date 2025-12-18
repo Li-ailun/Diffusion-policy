@@ -186,10 +186,10 @@ Diffusion Policy 的训练框架支持 “断点续训” (Resume Training)。
                                        指令 ：
                                              HF_ENDPOINT=https://hf-mirror.com python train.py \
                                              --config-name=train_diffusion_unet_hybrid_workspace \
-                                             task=my_robot_taskB \
-                                             hydra.run.dir='/home/eren/DiffusionPolicy/diffusion_policy/data/outputs/2025.12.15/20.56.44_train_diffusion_unet_hybrid_my_robot_taskC' \
+                                             task=my_robot_taskD \
+                                             hydra.run.dir='/home/eren/DiffusionPolicy/diffusion_policy/data/outputs/2025.12.16/06.00.58_train_diffusion_unet_hybrid_my_robot_taskD' \
                                              training.resume=True \
-                                             dataloader.num_workers=8 \
+                                             dataloader.num_workers=4 \
                                              val_dataloader.num_workers=0
                                                       
                                                     修改训练集（Training）训练速度：（dataloader.num_workers=0/8 ）(8 明显变快)
@@ -491,3 +491,104 @@ rosbag为什么能录制到/head/joint_states呢？因为逻辑是把VR的角度
         using obs modality: rgb with keys: ['image_second', 'image']    ：RGB (彩色图像)：主相机、副相机等单个或多个相机。
         using obs modality: depth with keys: []                         ：Depth (深度图)：立体视觉。
         using obs modality: scan with keys: []                          ：Scan (雷达)：导航雷达。
+
+
+38.
+这组数据录制得非常标准且质量很高！这就是典型的 双目视觉（Dual-Camera）+ 主动视觉（Active Vision） 抓取任务。
+
+在 Diffusion Policy (DP) 的训练流程中，这 6 张图片（以及它们组成的时间序列）会经历一个严密的流水线处理。
+
+为了让你完全理解模型是怎么“看懂”这些画面的，我把整个过程拆解为 4 个步骤：
+
+第一步：预处理 (Preprocessing) —— “把食材切好”
+DP 不会直接吃进这 640x480 的原始大图，它需要标准化的数据。
+
+Resize (缩放)：
+
+你录制的原始画面可能是长方形的。
+
+DP 的数据加载器（zarr_dataset.py）会先把它们强制缩放成正方形，通常是 96x96 或 84x84 像素 。
+
+这就是为什么之前代码里有 T.Resize((96, 96))。
+
+Normalization (归一化)：
+
+原始像素值是 0-255 的整数。
+
+模型会把它们除以 255.0，变成 0.0 到 1.0 的浮点数。
+
+这也是为了让神经网络算得更快、更稳。
+
+时序堆叠 (Observation Horizon)：
+
+DP 不是只看“这一瞬间”。配置文件里通常有 n_obs_steps=2。
+
+模型会把你当前这一帧和上一帧叠在一起。
+
+输入形状：(Batch, 2, 3, 96, 96) -> (批次, 2帧, RGB通道, 高, 宽)。
+
+第二步：特征提取 (Visual Encoding) —— “视网膜的工作”
+这是最核心的一步。经过预处理的图片被送入 视觉编码器 (Vision Encoder)。在 DP 中，通常使用 ResNet-18 或 ResNet-34（去掉最后的全连接层）。
+
+针对你的双目设置，模型有“两只眼睛”的处理逻辑：
+
+双流网络 (Two-Stream / Shared Backbone)：
+
+左图（Head Cam） -> 经过 ResNet -> 提取出一个特征向量（比如 512维）。
+
+右图（Fixed Cam） -> 经过 ResNet -> 提取出另一个特征向量（512维）。
+
+注：通常这两个 ResNet 共享权重，或者各自独立训练。但在 DP 默认配置里，通常是共享 Backbone 提取特征。
+
+它看到了什么？
+
+低层特征：ResNet 的前几层会识别边缘、颜色。它会极其敏锐地捕捉到橙色（球）、黑色/银色（机械臂）、白色（夹爪）。
+
+高层特征：ResNet 的后几层会理解“语义”。它会提取出：“夹爪张开了”、“橙色球在画面中心”、“夹爪靠近了球”这样的抽象信息。
+
+第三步：多模态融合 (Fusion) —— “大脑的整合”
+现在，模型手头有两堆数据：
+
+视觉特征：来自两张图的 512+512 = 1024 维向量。
+
+本体感觉 (agent_pos)：你录制的 Arm XYZ、Head Y/P、Gripper 状态（比如 10维）。
+
+DP 会做一个 拼接 (Concatenation) 操作：
+
+它把 [头部图像特征 + 固定图像特征 + 关节角度] 全部拼成一个超长的 “全局上下文向量” (Global Context Vector)。
+
+🌟 关键点：主动视觉的奥秘 你的 Head Y/P 数据在这里起到了决定性作用。 模型会学习到：
+
+当 Head Pitch = 30度时，左边图像里的球在下方。
+
+当 Head Pitch = 0度时，左边图像里的球在中间。
+
+结论：模型把“关节角度”作为解码“头部图像”的密钥。这就是为什么你的动头设计能工作！
+
+第四步：去噪生成动作 (Conditional Denoising) —— “根据看到的，想象手该怎么动”
+这是 Diffusion Policy 的魔法时刻。
+
+条件输入：刚才那个“全局上下文向量”被作为 条件 (Condition)。
+
+噪声预测：
+
+模型随机生成一个全是噪声的动作轨迹（比如 16 步全是乱码）。
+
+U-Net 网络看着你的图片特征（条件），一步步把噪声去掉。
+
+它在想：“既然我看到了（条件）橙色球在左边，而且夹爪是张开的，那么这个乱码轨迹应该被修正为‘向左移动并合拢夹爪’。”
+
+输出：经过 K 次去噪，模型输出预测的未来 16 步动作 (action)。
+
+总结：DP 眼中的你的数据
+当你把这些图片喂进去训练时，DP 并不是在“记忆图片”，而是在建立 映射关系：
+
+Head Cam 告诉它：物体相对于机械臂末端的精细位置（这就叫 Eye-in-Hand 的优势，对准抓取非常准）。
+
+Side Cam 告诉它：物体在桌子上的大致方位，以及机械臂整体有没有去撞墙（全局视野）。
+
+Head Y/P 告诉它：现在的视野是歪的还是正的。
+
+你的数据录制得非常好，橙色小球在白色背景下对比度极高，这会让视觉编码器（ResNet）学得非常快（Loss 会降得很顺利）。
+
+你可以放心地用这组数据开始训练了！ 🚀

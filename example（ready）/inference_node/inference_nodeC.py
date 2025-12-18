@@ -1,6 +1,43 @@
 #十维 + 第二个相机
 #5路输入 (一维头部图像 + 一维副图像 + 七维机械臂末端 + 二维颈部 + 一维夹爪) 和 3路输出 (七维机械臂末端 + 二维颈部 + 一维夹爪)
 
+##conda activate robodiff  ：为了加载模型且跳过代码中黄色警告（使用robodiff环境即可加载处黄线的类）
+##建议参考diffusion_policy/real_world/: 这里是官方的硬件驱动（RealSense, Spacemouse）。（建议保留，以此为参考写你自己的推理代码）
+##conda activate robodiff && python3 inference_node.py
+
+##环境：Conda robodiff (Python 3.9)
+##命令：conda activate robodiff && python inference_node.py
+##作用：负责运行 AI 模型，通过 ZMQ 遥控终端 1。
+###接受rosagent发送过来的图像和位姿，输出位姿给rosagent。
+
+
+#调试：EXEC_STEPS和MAX_STEPS 和num_inference_steps
+     #DDIM 很好，但在以下极端情况下要小心：
+                    # 步数num_inference_steps设置过低 (< 5步)：生成的动作会变形、甚至完全错误
+                    # 极度复杂的多模态任务要小心：无法寻找真正的下一步，可能维持现状，保持局部最优
+#DP默认迭代一百步来绘制MAX_STEPS，并取前EXEC_STEPS执行。
+#DDIM默认迭代num_inference_steps步来绘制MAX_STEPS，并取前EXEC_STEPS执行。
+#所以迭代一百的结果肯定很精准但是gpu需要算算算，num_inference_steps=15左右的大致路径和迭代100步差不多够用且gpu算得快
+
+#数据纬度（接口）一致时，调整导入的模型依赖库和训练权重路径即可使用不同模型进行训练。
+
+"""
+inference_pose.py
+-----------------
+这个脚本是推理客户端 (Inference Client)。
+它的主要职责是：
+1. 加载训练好的 Diffusion Policy 模型 (.ckpt 文件)。
+2. 通过 ZeroMQ 与 ROS 代理 (ros_agent.py) 通信。
+3. 从 ROS 代理接收最新的观测数据 (图像 + 机器人状态)。
+4. 将数据喂给模型，进行推理，生成未来的动作轨迹。
+5. 将动作指令发送回 ROS 代理，控制机器人运动。
+
+环境要求: 
+- 这是一个 Python 脚本，在 conda 环境中运行 (例如: robodiff)。
+- 需要安装 torch, diffusers, hydra, dill, zmq 等库。
+"""
+
+
 import sys
 import os
 import time

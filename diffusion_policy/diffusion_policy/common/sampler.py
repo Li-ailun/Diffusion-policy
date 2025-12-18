@@ -1,3 +1,4 @@
+# 【核心】 负责从序列中采样数据。
 from typing import Optional
 import numpy as np
 import numba

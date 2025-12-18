@@ -1,0 +1,44 @@
+这个目录对应着你在命令行里输入的 --config-name。比如你用 train_diffusion_unet_hybrid_workspace，程序就会去找这里面的同名文件来运行。
+
+🛡️ 必须保留 (核心资产)
+这两个文件是你训练代码的“心脏”和“大脑”，绝对不能删：
+
+base_workspace.py
+
+地位：所有训练脚本的父类。删了它，所有训练都会报错。
+
+train_diffusion_unet_hybrid_workspace.py
+
+地位：这正是你现在用的脚本！ 你的训练命令指定的就是它。它负责协调 UNet 模型、Hybrid 数据加载和真机环境。
+
+
+⚠️ 建议保留 (高价值备胎)
+这两个文件虽然你现在没直接用，但以后调试或改版时极有可能用到，建议留着：
+
+train_diffusion_unet_image_workspace.py
+
+用途：如果你想尝试“纯视觉”训练（不输入关节角度，只看图），就用这个。
+
+train_diffusion_unet_lowdim_workspace.py
+
+用途：如果你想测试“纯状态”训练（不看图，只靠关节角度盲打），或者用来调试动作数据是否正常，用这个最快。
+
+
+🗑️ 可以保留(其他流派)（放入otherway）
+这些文件对应的是完全不同的算法架构（Transformer, BET, IBC 等），跟你的 UNet 路线不兼容，全部删掉：
+
+train_bet_lowdim_workspace.py (BET 算法)
+
+train_diffusion_transformer_hybrid_workspace.py (Transformer 架构)
+
+train_diffusion_transformer_lowdim_workspace.py (Transformer 架构)
+
+train_diffusion_unet_video_workspace.py (视频预测模型，通常用于生成视频而非控制)
+
+train_ibc_dfo_hybrid_workspace.py (IBC 算法)
+
+train_ibc_dfo_lowdim_workspace.py (IBC 算法)
+
+train_robomimic_image_workspace.py (Robomimic 原生算法)
+
+train_robomimic_lowdim_workspace.py (Robomimic 原生算法)

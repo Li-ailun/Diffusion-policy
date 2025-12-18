@@ -49,6 +49,9 @@ import zmq
 import pickle    
 import hydra     
 
+# 引入官方的高精度睡眠工具，替换下面的time.sleep(0.1)
+from diffusion_policy.common.precise_sleep import precise_sleep
+
 # DDIM 调度器
 from diffusers.schedulers.scheduling_ddim import DDIMScheduler
 from diffusion_policy.workspace.base_workspace import BaseWorkspace
@@ -94,7 +97,7 @@ class InferenceClient:
         print("🔌 正在连接 ROS Bridge (ros_agent.py)...")
         self.context = zmq.Context()
         self.socket = self.context.socket(zmq.REQ) 
-        self.socket.connect(f"tcp://localhost:{ZMQ_PORT}")
+        self.socket.connect("ipc:///tmp/ros_dp_socket")
         print("✅ ZMQ 连接建立成功！")
         
         # --- 2. 模型加载 ---
@@ -223,50 +226,55 @@ class InferenceClient:
             print(f"❌ 发送动作错误: {e}")
 
     def run(self):
-        print("🔄 进入双目 10-DOF 推理循环...")
+        print("🔄 进入双目 10-DOF 推理循环 (高精度模式)...")
+
+        # 设定目标周期 (0.1秒)
+        dt = 1.0 / CONTROL_RATE
+        
+        # 记录起点
+        t_start = time.monotonic()
         
         while True:
+            # 1. 计算这一轮应该在什么时候结束 (目标时刻)
+            t_end = t_start + dt
+
             self.loop_count += 1 
 
-            # 1. 获取数据 (双图 + 状态)
+            # === 原有的业务逻辑 (保持不变) ===
+            # 1. 获取数据
             img1, img2, pose = self.get_observation()
-            
             if img1 is None:
                 if self.loop_count % 20 == 0: print("⏳ 等待完整 ROS 数据...")
-                time.sleep(0.1)
+                # 这里可以用普通sleep，因为还没开始推理
+                time.sleep(0.1) 
+                # 💡 如果数据没来，重置时间起点，防止累积延迟
+                t_start = time.monotonic() 
                 continue
             
-            # 2. 填充缓冲区
+            # 2. 填充缓冲区 (略...)
             if len(self.obs_image_deque) == 0:
                 for _ in range(self.n_obs_steps):
                     self.obs_image_deque.append(img1)
-                    self.obs_image_second_deque.append(img2) # 🔥
+                    self.obs_image_second_deque.append(img2)
                     self.obs_state_deque.append(pose)
             else:
                 self.obs_image_deque.append(img1)
-                self.obs_image_second_deque.append(img2) # 🔥
+                self.obs_image_second_deque.append(img2)
                 self.obs_state_deque.append(pose)
             
-            # 3. 推理
+            # 3. 推理 (略...)
             if len(self.action_queue) == 0:
-                # 构造输入字典
-                # 🔥 key 必须与 yaml 配置文件中的 shape_meta 一致
+                # (推理代码保持不变...)
+                # ...
+                # ...
                 obs_dict = {
                     'image': torch.from_numpy(np.stack(self.obs_image_deque)).unsqueeze(0).to(self.device),
-                    'image_second': torch.from_numpy(np.stack(self.obs_image_second_deque)).unsqueeze(0).to(self.device), # 🔥
+                    'image_second': torch.from_numpy(np.stack(self.obs_image_second_deque)).unsqueeze(0).to(self.device),
                     'agent_pos': torch.from_numpy(np.stack(self.obs_state_deque)).unsqueeze(0).to(self.device)
                 }
-                
-                try:
-                    with torch.no_grad():
-                        action_dict = self.policy.predict_action(obs_dict)
-                except RuntimeError as e:
-                    print(f"❌ 推理错误: {e}")
-                    time.sleep(1)
-                    continue
-                
+                with torch.no_grad():
+                    action_dict = self.policy.predict_action(obs_dict)
                 pred = action_dict['action'].cpu().numpy().squeeze(0)
-                
                 for i in range(EXEC_STEPS):
                     self.action_queue.append(pred[i])
 
@@ -277,7 +285,25 @@ class InferenceClient:
             if self.loop_count % 10 == 0:
                 print(f"✅ [Step {self.loop_count}] Arm:{action[:3]} | Dual-Cam Active")
 
-            time.sleep(0.1)
+            # === 🔥 修正后的时间控制逻辑 ===
+            
+            # 计算当前时间和目标时间的差值
+            t_now = time.monotonic()
+            remaining_time = t_end - t_now
+
+            # 如果还有剩余时间，就睡一会儿
+            if remaining_time > 0:
+                precise_sleep(remaining_time)
+            else:
+                # 如果剩余时间 < 0，说明推理太慢了，已经超时了！
+                # 这种情况下不睡，直接进入下一轮，尽力追赶
+                # 只有超时非常严重时才警告，避免刷屏
+                if remaining_time < -0.02: 
+                    print(f"⚠️ 警告: 循环超时 {abs(remaining_time)*1000:.1f}ms")
+
+            # 更新下一轮的起点
+            # 技巧：使用 t_end 而不是 t_now，可以消除长期漂移误差
+            t_start = t_end
 
 if __name__ == "__main__":
     client = InferenceClient()

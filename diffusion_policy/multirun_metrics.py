@@ -1,3 +1,5 @@
+# 这是用于 Hydra 进行大规模超参数搜索（一次跑几十个实验）时统计指标用的。你现在是针对性地训练单个模型，不需要这个脚本。
+
 #用于评估模型checkpoints的质量
 from typing import List, Optional
 import pathlib

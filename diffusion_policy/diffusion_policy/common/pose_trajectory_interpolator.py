@@ -1,3 +1,13 @@
+# # 平滑运动：你的 Diffusion Policy 输出的动作通常频率较低（比如 10Hz），但你的机械臂底层控制可能需要高频信号（比如 125Hz 或 500Hz）。
+
+# 这个脚本负责在两个动作点之间进行“补帧”（插值），让机械臂的运动变得丝滑，而不是一卡一卡的。
+
+# 在 real_world 文件夹里的驱动脚本大概率引用了它。
+
+# pose_trajectory_interpolator.py (位姿轨迹插值器)
+# 状态：🛡️ 必须保留 (对真机尤为重要)
+
+
 from typing import Union
 import numbers
 import numpy as np
