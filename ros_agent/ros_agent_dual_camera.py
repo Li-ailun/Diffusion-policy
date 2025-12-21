@@ -39,29 +39,23 @@ import pickle
 # ==============================================================================
 # 配置区域 (CONFIG)
 # ==============================================================================
-# 1. 输入话题 (订阅 / Subscribe - 👂 Ears)
-# 🔥 修改：主相机
+# 1. 输入话题
 TOPIC_IMG_MAIN   = '/zed/zed_node/rgb/color/rect/image/compressed'
-# 🔥🔥🔥 新增：副相机话题
 TOPIC_IMG_SEC    = '/camera/camera/color/image_rect_raw/compressed'
 
 TOPIC_POSE       = '/motion_control/pose_ee_arm_left'
 TOPIC_HEAD_FB    = '/head/joint_states'             
 TOPIC_GRIPPER_FB = '/hdas/feedback_gripper_left'    
 
-# 2. 输出话题 (发布 / Publish - 👄 Mouth)
+# 2. 输出话题
 TOPIC_ACTION      = '/motion_target/target_pose_arm_left'
 TOPIC_HEAD_CMD    = '/head/cmd_pos'
 TOPIC_GRIPPER_CMD = '/motion_target/target_position_gripper_left' 
 
-# 4. 关节名称配置
+# 4. 关节配置
 HEAD_JOINT_NAMES = ['joint_yaw', 'joint_pitch']
 GRIPPER_JOINT_NAME_FB = 'gripper_left_joint' 
 GRIPPER_JOINT_NAME_CMD = 'R1PRO_left_gripper_joint' 
-
-# Alpha = 1.0: 完全不插值。新指令一来，机器人立马跳过去（就是你现在的样子）。
-# Alpha = 0.1: 非常平滑，有点“肉”。机器人会像在水里运动一样，慢悠悠地跟上目标。
-# Alpha = 0.2 ~ 0.3: 推荐值。对于 10Hz -> 100Hz 的转换，这个区间通常能在“平滑”和“跟手”之间找到平衡。
 
 # ==============================================================================
 
@@ -74,37 +68,29 @@ class BridgeNode(Node):
         self.socket = self.zmq_context.socket(zmq.REP)
         self.socket.bind("ipc:///tmp/ros_dp_socket")
         
-        # 缓冲区：存储最新接收到的 ROS 消息
-        self.latest_img_main_msg = None # 主图
-        self.latest_img_sec_msg = None  # 🔥 副图
+        # 缓冲区
+        self.latest_img_main_msg = None 
+        self.latest_img_sec_msg = None  
+        self.latest_pose_msg = None  
+        self.latest_head_msg = None  
+        self.latest_gripper_msg = None 
         
-        self.latest_pose_msg = None  # 7维
-        self.latest_head_msg = None  # 2维
-        self.latest_gripper_msg = None # 1维
+        # 插值变量
+        self.target_action = None  
+        self.current_action = None 
+        self.alpha = 0.2           
 
-        # 🔥🔥🔥 [新增] 插值专用变量
-        self.target_action = None  # 远期目标 (从 DP 模型收到的)
-        self.current_action = None # 当前指令 (发送给机器人的)
-        self.alpha = 0.2           # 平滑系数 (0.1~0.3 越小越平滑，但也越有延迟)
+        # 🔥 [新增] 系统就绪标志位
+        self.is_system_ready = False
         
-        # --- 2. ROS 订阅者 (Subscribers) ---
-        
-        # A. 🔥 主相机
+        # --- 2. ROS 订阅者 ---
         self.create_subscription(CompressedImage, TOPIC_IMG_MAIN, self.img_main_cb, 10)
-
-        # A2. 🔥🔥🔥 副相机 (新增)
         self.create_subscription(CompressedImage, TOPIC_IMG_SEC, self.img_sec_cb, 10)
-        
-        # B. 机械臂位姿
         self.create_subscription(PoseStamped, TOPIC_POSE, self.pose_cb, 10)
-
-        # C. 头部关节
         self.create_subscription(JointState, TOPIC_HEAD_FB, self.head_cb, 10)
-
-        # D. 夹爪反馈
         self.create_subscription(JointState, TOPIC_GRIPPER_FB, self.gripper_cb, 10)
         
-        # --- 3. ROS 发布者 (Publishers) ---
+        # --- 3. ROS 发布者 ---
         self.arm_pub = self.create_publisher(PoseStamped, TOPIC_ACTION, 10) 
         self.head_pub = self.create_publisher(Float64MultiArray, TOPIC_HEAD_CMD, 10)
         self.gripper_pub = self.create_publisher(JointState, TOPIC_GRIPPER_CMD, 10)
@@ -112,18 +98,14 @@ class BridgeNode(Node):
         # --- 4. 定时器 ---
         self.timer = self.create_timer(0.01, self.zmq_loop) # 100Hz
         
-        self.get_logger().info(f"🌉 Bridge Node 启动 (双目视觉 + 10自由度)...")
+        self.get_logger().info(f"🌉 Bridge Node 启动... ⏳ 正在等待所有传感器上线")
 
     # ==================================================================
-    #    👂 回调函数 (接收数据)
+    #    👂 回调函数 (保持不变)
     # ==================================================================
-    def img_main_cb(self, msg):
-        self.latest_img_main_msg = msg.data 
-
-    def img_sec_cb(self, msg):
-        """🔥 新增：副相机回调"""
-        self.latest_img_sec_msg = msg.data
-
+    def img_main_cb(self, msg): self.latest_img_main_msg = msg.data 
+    def img_sec_cb(self, msg): self.latest_img_sec_msg = msg.data
+    
     def pose_cb(self, msg):
         p = msg.pose.position
         o = msg.pose.orientation
@@ -136,11 +118,9 @@ class BridgeNode(Node):
                 if target_name in msg.name:
                     idx = msg.name.index(target_name)
                     current_joints.append(msg.position[idx])
-            
             if len(current_joints) == 2:
                 self.latest_head_msg = np.array(current_joints, dtype=np.float32)
-        except:
-            pass
+        except: pass
 
     def gripper_cb(self, msg):
         try:
@@ -150,111 +130,101 @@ class BridgeNode(Node):
                 val = msg.position[idx]
             elif len(msg.position) > 0:
                 val = msg.position[0]
-            
-            # 归一化 (0-100 -> 0-1) 用于发给模型
-            # 注意：这里我们只负责转发，具体的归一化如果模型需要，通常在 ZMQ 对面做
-            # 但为了保持逻辑统一，如果录制时做了 /100，这里发给模型最好也 /100
-            # 不过 inference_node.py 里并没有反归一化观测值的逻辑，
-            # 所以这里传原始值，让 inference_node 决定怎么处理？
-            # ❌ 不，通常 Bridge 负责透传。
-            # 这里我们把原始值转成 numpy 数组发过去，inference 里的 get_observation 拿到的是 raw pose。
-            # 因为我们在 convert_mcap 里做了 /100，所以模型训练的是 0-1。
-            # 这里的反馈是 0-100。
-            # 为了让模型“看到”它熟悉的 0-1，这里最好做归一化！
             norm_val = float(val) / 100.0
             self.latest_gripper_msg = np.array([norm_val], dtype=np.float32)
-            
-        except Exception as e:
-            self.get_logger().warn(f"夹爪数据异常: {e}", throttle_duration_sec=5)
+        except: pass
 
     # ==================================================================
-    #    🧠 ZMQ 主循环 (处理请求)
+    #    🛠️ [新增] 自检辅助函数
+    # ==================================================================
+    def check_system_readiness(self):
+        """检查所有话题是否都收到过至少一帧数据"""
+        missing_list = []
+        
+        if self.latest_img_main_msg is None: missing_list.append("主相机")
+        if self.latest_img_sec_msg is None:  missing_list.append("副相机")
+        if self.latest_pose_msg is None:     missing_list.append("机械臂Pose")
+        if self.latest_head_msg is None:     missing_list.append("头部关节")
+        if self.latest_gripper_msg is None:  missing_list.append("夹爪反馈")
+        
+        if len(missing_list) == 0:
+            return True
+        else:
+            # 1.5秒打印一次，避免刷屏
+            self.get_logger().info(f"⏳ 等待话题接入中... 缺: {missing_list}", throttle_duration_sec=1.5)
+            return False
+
+    # ==================================================================
+    #    🧠 ZMQ 主循环
     # ==================================================================
     def zmq_loop(self):
+        # 🔥 [新增] 第一步：检查系统是否就绪
+        # 如果还没就绪，就去检查；如果检查不通过，直接 return，不处理 ZMQ 也不发指令
+        if not self.is_system_ready:
+            if self.check_system_readiness():
+                self.is_system_ready = True
+                self.get_logger().info("✅ 所有话题已就绪！ROS Bridge 正式开始工作 (开始响应推理请求) 🚀")
+            else:
+                return 
+
+        # --- 以下是正常的业务逻辑 (只有就绪后才会执行) ---
         try:
             try:
                 message = self.socket.recv(flags=zmq.NOBLOCK)
             except zmq.Again:
-                return 
-
-            # --- 请求数据 (GET_OBS) ---
-            if message == b"GET_OBS":
-                # 🔥 检查 5 路数据是否齐全 (主图, 副图, 臂, 头, 爪)
-                if (self.latest_img_main_msg is None or 
-                    self.latest_img_sec_msg is None or  # 🔥 检查副图
-                    self.latest_pose_msg is None or 
-                    self.latest_head_msg is None or 
-                    self.latest_gripper_msg is None):
-                    
-                    self.get_logger().warn("等待完整数据流 (Cam1/Cam2/Arm/Head/Gripper)...", throttle_duration_sec=2)
-                    self.socket.send_pyobj(None)
-                else:
-                    # 拼接 10维向量
+                # 即使没有 ZMQ 消息，也要继续往下走，去执行插值动作发布
+                pass 
+            else:
+                # 收到消息了，处理请求
+                if message == b"GET_OBS":
+                    # 因为前面已经 check_system_readiness 了，这里肯定不为 None
                     combined_state = np.concatenate([
                         self.latest_pose_msg, 
                         self.latest_head_msg,
                         self.latest_gripper_msg
                     ], axis=0)
                     
-                    # 🔥 打包双图数据
                     data = {
                         'img': self.latest_img_main_msg, 
-                        'img_second': self.latest_img_sec_msg, # 🔥 新增 key
+                        'img_second': self.latest_img_sec_msg,
                         'pose': combined_state
                     }
                     self.socket.send_pyobj(data)
             
-           # [处理 ACTION 请求] -> 🔥 这里只更新目标，不直接发布！
-            elif message.startswith(b"ACTION"):
-                try:
-                    new_action = pickle.loads(message[6:])
-                    
-                    # 更新目标
-                    self.target_action = new_action
-                    
-                    # 如果是第一次收到指令，直接对齐，防止机器人猛跳
-                    if self.current_action is None:
-                        self.current_action = new_action
+                elif message.startswith(b"ACTION"):
+                    try:
+                        new_action = pickle.loads(message[6:])
+                        self.target_action = new_action
                         
-                    self.socket.send(b"OK")
-                except:
-                    self.socket.send(b"ERR")
+                        if self.current_action is None:
+                            self.current_action = new_action
+                            
+                        self.socket.send(b"OK")
+                    except:
+                        self.socket.send(b"ERR")
                     
-        except zmq.Again:
-            # 没有收到 ZMQ 消息时，什么都不做，继续往下执行插值逻辑
-            pass
         except Exception as e:
             self.get_logger().error(f"ZMQ Error: {e}")
 
-        # --- 2. 🔥 动作平滑插值 & 发布 (每一帧都运行) ---
+        # --- 动作平滑插值 & 发布 ---
         if self.target_action is not None and self.current_action is not None:
-            # 计算差值：(目标 - 当前)
             diff = self.target_action - self.current_action
-            
-            # 核心公式：当前 = 当前 + 差值 * 平滑系数
-            # 这就是“切碎”的过程。比如 alpha=0.1，每次只走差距的 10%。
             self.current_action = self.current_action + diff * self.alpha
             
-            # 🔥 特殊处理：四元数 (3,4,5,6位) 需要归一化！
-            # 否则插值后模长不为1，机器人会报错或姿态乱飘
             quat = self.current_action[3:7]
             norm = np.linalg.norm(quat)
             if norm > 1e-6:
                 self.current_action[3:7] = quat / norm
 
-            # 发布平滑后的指令
             self.publish_action(self.current_action)
+
     # ==================================================================
-    #    👄 动作分发 (发布指令)
+    #    👄 动作分发
     # ==================================================================
     def publish_action(self, action):
-        """
-        action: 10维向量
-        """
-        if len(action) < 10:
-            return
+        if len(action) < 10: return
 
-        # 1. 机械臂 (前7维)
+        # 1. 机械臂
         arm_msg = PoseStamped()
         arm_msg.header.stamp = self.get_clock().now().to_msg()
         arm_msg.header.frame_id = "base_link"
@@ -267,18 +237,14 @@ class BridgeNode(Node):
         arm_msg.pose.orientation.w = float(action[6])
         self.arm_pub.publish(arm_msg)
 
-        # 2. 头部 (中间2维)
+        # 2. 头部
         head_msg = Float64MultiArray()
         head_msg.data = [float(action[7]), float(action[8])]
         self.head_pub.publish(head_msg)
 
-        # 3. 夹爪 (第10维) - 包含 0-100 映射逻辑
+        # 3. 夹爪
         model_val = float(action[9])
-        
-        # 安全截断 0.0 ~ 1.0
         safe_val = max(0.0, min(1.0, model_val))
-        
-        # 还原量纲 0 ~ 100
         robot_cmd = safe_val * 100.0
         
         grip_msg = JointState()

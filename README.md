@@ -187,7 +187,7 @@ Diffusion Policy 的训练框架支持 “断点续训” (Resume Training)。
                                              HF_ENDPOINT=https://hf-mirror.com python train.py \
                                              --config-name=train_diffusion_unet_hybrid_workspace \
                                              task=my_robot_taskD \
-                                             hydra.run.dir='/home/eren/DiffusionPolicy/diffusion_policy/data/outputs/2025.12.16/06.00.58_train_diffusion_unet_hybrid_my_robot_taskD' \
+                                             hydra.run.dir='/home/eren/DiffusionPolicy/diffusion_policy/data/outputs/2025.12.21/19.57.16_train_diffusion_unet_hybrid_my_robot_taskF' \
                                              training.resume=True \
                                              dataloader.num_workers=4 \
                                              val_dataloader.num_workers=0
@@ -596,3 +596,27 @@ self.timer = self.create_timer(0.01, self.zmq_loop)
 一般不需要改。10Hz 推理 + 100Hz 执行 是 Diffusion Policy 最经典的黄金组合。
 如果你觉得机器人反应太慢，可以尝试把 CONTROL_RATE 改成 15Hz 或 20Hz（前提是你的显卡算得过来，不超时）。
 如果你觉得动作不够细腻，可以把 create_timer(0.01) 改成 0.002 (500Hz)，同时调小 alpha。
+
+
+（5）推理速度：
+两个代码如何“配合”决定最终表现？
+这里有一个 “硬限制” 和 “软配合” 的关系：
+硬限制 (Hard Limit)：由 GPU 决定。
+如果你的显卡跑一次 DDIM=15 的推理需要 120ms。
+那么无论你怎么优化 ros_agent，你的系统最高只能跑 8Hz。
+你在 inference_node.py 里设 CONTROL_RATE = 10.0 也没用，程序会一直报 ⚠️ 警告: 循环超时。
+软配合 (Soft Coordination)：由 precise_sleep 决定。
+假设你的显卡很强，推理只需要 30ms。
+你设了 CONTROL_RATE = 10.0 (目标 100ms 一次)。
+inference_node 会：狂奔 30ms (推理) + 睡大觉 70ms (等待)。
+ros_agent 会：在这 100ms 期间，利用插值算法，把这一个动作拆成 10 份，平滑地喂给机器人。
+四、 总结：如何调整速度？
+如果你觉得现在的速度（10Hz）不满意，或者想知道还能不能更快：
+想更流畅（不仅是快）：
+调整 ros_agent.py 里的 alpha（平滑系数）。
+不需要动模型。
+想提高控制频率（比如上 20Hz）：
+首先看显卡吃得消吗？(在 run 里打印 t_end - t_now 看看剩余时间)。
+如果显卡吃不消：减小 DDIM_STEPS (比如从 15 降到 10)。这不需要重新训练模型！
+如果还不行：只能重新训练，换一个更小的骨干网络（比如把 ResNet50 换成 ResNet18），这才会用到新的 .ckpt。
+一句话总结： ros_agent 保障平滑，inference_node 里的 GPU 和 DDIM步数 决定极速。你的 .ckpt 是发动机引擎，但 DDIM_STEPS 是油门，你可以踩深点也可以踩浅点。
