@@ -1,11 +1,13 @@
 # ==============================================================================
-# 任务定义： my_robot_taskA (含头部和夹爪控制 - 10维度完全体)
+# 任务定义： my_robot_taskD (双目视觉 + 10维全控制)
 # ==============================================================================
 
-name: my_robot_taskA # 🔥 修改：任务名称更新
+#dual cmera
+
+name: my_robot_taskF_left # 🔥 修改：任务名称更新
 
 defaults:
-  - _self_          # 确保此文件的配置拥有高优先级，可以覆盖默认配置
+  - _self_          
 
 # ------------------------------------------------------------------------------
 # 1. 数据集路径与模型输入规格
@@ -14,24 +16,31 @@ defaults:
 # 模型期望的输入图像尺寸
 image_shape: [3, 96, 96] 
 
-# 🔥 修改：指向包含夹爪数据的新数据集路径
-dataset_path: /home/eren/DiffusionPolicy/zarr_data/my_robot_dataA.zarr
+# 🔥 修改：指向包含 [双摄 + 10维数据] 的新数据集路径
+# (请确保这是你用 convert_mcap_to_officialzarr.py 生成的那个新文件)
+dataset_path: /home/eren/DiffusionPolicy/zarr_data/my_robot_dataA_left#.zarr
 
 # 定义模型输入和输出的形状 (Model Input/Output Contract)
 shape_meta: &shape_meta
   obs:
+    # --- 相机 1 (主视角) ---
     image:
-      shape: ${task.image_shape}  # [3, 96, 96]
+      shape: ${task.image_shape}
       type: rgb
+    
+    # --- 🔥🔥🔥 关键修改：新增相机 2 (副视角) 🔥🔥🔥 ---
+    # 名字 'image_second' 必须与 Zarr 文件里的 group 名字完全一致！
+    image_second:
+      shape: ${task.image_shape}
+      type: rgb
+
+    # --- 机器人状态 (8维) ---
     agent_pos:
-      # 🔥🔥🔥 关键修改：从 9 改为 10 🔥🔥🔥
-      # 解释: 7 (机械臂) + 2 (头部 Yaw/Pitch) + 1 (夹爪) = 10
-      shape: [10]                 
+      shape: [8]                 
       type: low_dim               
+  
   action: 
-    # 🔥🔥🔥 关键修改：从 9 改为 10 🔥🔥🔥
-    # 模型预测的动作必须包含夹爪开度
-    shape: [10]                   
+    shape: [8]                   
 
 # ------------------------------------------------------------------------------
 # 2. 评估器 (Runner)
@@ -47,18 +56,16 @@ env_runner:
 dataset:
   _target_: diffusion_policy.dataset.zarr_dataset.ZarrDataset 
   # 🔥 修改：同步更新数据路径
-  dataset_path: /home/eren/DiffusionPolicy/zarr_data/my_robot_dataA.zarr
-  
-  # 内存优化开关
+  dataset_path: /home/eren/DiffusionPolicy/zarr_data/my_robot_dataA_left.zarr
+
   load_to_ram: False
   
-  # 采样参数
-  horizon: ${horizon}               # 预测视界 (16)
+  horizon: ${horizon}               # 16
   pad_before: ${eval:'${n_obs_steps}-1'} 
   pad_after: ${eval:'${n_action_steps}-1'} 
   seed: 42                          
-  val_ratio: 0.05                   # 5% 验证集
-  n_obs_steps: ${n_obs_steps}       # 观测历史 (2)
+  val_ratio: 0.05                   
+  n_obs_steps: ${n_obs_steps}       # 2
 
 # ------------------------------------------------------------------------------
 # 4. 模型保存策略 (Checkpoint)

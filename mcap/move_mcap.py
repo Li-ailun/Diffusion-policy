@@ -5,7 +5,7 @@ import shutil
 def move_mcap_files():
     # 1. 定义源目录和目标目录
     source_base_dir = "/home/eren"
-    target_dir = "/home/eren/DiffusionPolicy/mcap/mcap_F"
+    target_dir = "/home/eren/DiffusionPolicy/mcap/mcap_A"
 
     # 2. 如果目标目录不存在，自动创建
     if not os.path.exists(target_dir):
