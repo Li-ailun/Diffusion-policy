@@ -1,39 +1,56 @@
 # ==============================================================================
-# 任务定义： my_robot_taskE (含头部和夹爪控制 - 10维度完全体)
+# 任务定义： my_robot_taskD (双目 RGB + 双目 Depth + 8维控制)
 # ==============================================================================
 
-# single cmare
-
-name: my_robot_taskE # 🔥 修改：任务名称更新
+name: my_robot_taskF_left_depth # 🔥 建议改个名区分
 
 defaults:
-  - _self_          # 确保此文件的配置拥有高优先级，可以覆盖默认配置
+  - _self_          
 
 # ------------------------------------------------------------------------------
 # 1. 数据集路径与模型输入规格
 # ------------------------------------------------------------------------------
 
-# 模型期望的输入图像尺寸
 image_shape: [3, 96, 96] 
+# 🔥 [新增] 定义深度图形状 (单通道)
+depth_shape: [1, 96, 96]
 
-# 🔥 修改：指向包含夹爪数据的新数据集路径
-dataset_path: /home/eren/DiffusionPolicy/zarr_data/my_robot_dataE.zarr
+# 🔥 [修改] 必须指向你刚才生成的、包含深度数据的 Zarr 文件
+dataset_path: /home/eren/DiffusionPolicy/zarr_data/my_robot_dataA_left_depth.zarr
 
 # 定义模型输入和输出的形状 (Model Input/Output Contract)
 shape_meta: &shape_meta
   obs:
+    # --- 相机 1 (RGB) ---
     image:
-      shape: ${task.image_shape}  # [3, 96, 96]
+      shape: ${task.image_shape}
       type: rgb
+    
+    # --- 相机 2 (RGB) ---
+    image_second:
+      shape: ${task.image_shape}
+      type: rgb
+
+    # --- 🔥 [新增] 相机 1 (Depth) ---
+    # 名字必须与 Zarr 文件里的 group 名字 ('depth') 一致
+    depth:
+      shape: ${task.depth_shape}
+      type: image # 或者使用 rgb，但在某些代码库版本中用 image 区分处理方式
+
+    # --- 🔥 [新增] 相机 2 (Depth) ---
+    # 名字必须与 Zarr 文件里的 group 名字 ('depth_second') 一致
+    depth_second:
+      shape: ${task.depth_shape}
+      type: image
+
+    # --- 机器人状态 (8维) ---
+    # 根据你上一个脚本的配置 (USE_HEAD=False)，单臂(7)+夹爪(1)=8维
     agent_pos:
-      # 🔥🔥🔥 关键修改：从 9 改为 10 🔥🔥🔥
-      # 解释: 7 (机械臂) + 2 (头部 Yaw/Pitch) + 1 (夹爪) = 10
-      shape: [10]                 
+      shape: [8]                 
       type: low_dim               
+  
   action: 
-    # 🔥🔥🔥 关键修改：从 9 改为 10 🔥🔥🔥
-    # 模型预测的动作必须包含夹爪开度
-    shape: [10]                   
+    shape: [8]                   
 
 # ------------------------------------------------------------------------------
 # 2. 评估器 (Runner)
@@ -48,19 +65,17 @@ env_runner:
 # ------------------------------------------------------------------------------
 dataset:
   _target_: diffusion_policy.dataset.zarr_dataset.ZarrDataset 
-  # 🔥 修改：同步更新数据路径
-  dataset_path: /home/eren/DiffusionPolicy/zarr_data/my_robot_dataE.zarr
-  
-  # 内存优化开关
+  # 🔥 [修改] 同步更新数据路径
+  dataset_path: ${task.dataset_path} # 这里可以使用变量引用，防止漏改
+
   load_to_ram: False
   
-  # 采样参数
-  horizon: ${horizon}               # 预测视界 (16)
+  horizon: ${horizon}               
   pad_before: ${eval:'${n_obs_steps}-1'} 
   pad_after: ${eval:'${n_action_steps}-1'} 
   seed: 42                          
-  val_ratio: 0.05                   # 5% 验证集
-  n_obs_steps: ${n_obs_steps}       # 观测历史 (2)
+  val_ratio: 0.05                   
+  n_obs_steps: ${n_obs_steps}       
 
 # ------------------------------------------------------------------------------
 # 4. 模型保存策略 (Checkpoint)

@@ -1,0 +1,75 @@
+# ==============================================================================
+# 任务定义： my_robot_taskE (单目视觉 - 10维度完全体)
+# ==============================================================================
+
+# single cmare
+
+name: my_robot_taskE # 🔥 修改：任务名称更新
+
+defaults:
+  - _self_          # 确保此文件的配置拥有高优先级，可以覆盖默认配置
+
+# ------------------------------------------------------------------------------
+# 1. 数据集路径与模型输入规格
+# ------------------------------------------------------------------------------
+
+# 模型期望的输入图像尺寸
+image_shape: [3, 96, 96] 
+
+# 🔥 修改：指向包含夹爪数据的新数据集路径
+dataset_path: /home/eren/DiffusionPolicy/zarr_data/my_robot_dataE.zarr
+
+# 定义模型输入和输出的形状 (Model Input/Output Contract)
+shape_meta: &shape_meta
+  obs:
+    image:
+      shape: ${task.image_shape}  # [3, 96, 96]
+      type: rgb
+    agent_pos:
+      # 🔥🔥🔥 关键修改：从 9 改为 10 🔥🔥🔥
+      # 解释: 7 (机械臂) + 2 (头部 Yaw/Pitch) + 1 (夹爪) = 10
+      shape: [10]                 
+      type: low_dim               
+  action: 
+    # 🔥🔥🔥 关键修改：从 9 改为 10 🔥🔥🔥
+    # 模型预测的动作必须包含夹爪开度
+    shape: [10]                   
+
+# ------------------------------------------------------------------------------
+# 2. 评估器 (Runner)
+# ------------------------------------------------------------------------------
+env_runner:
+  _target_: diffusion_policy.env_runner.dummy_runner.DummyRunner 
+  max_steps: 0                      
+  n_envs: 0                         
+
+# ------------------------------------------------------------------------------
+# 3. 数据集加载器 (Dataset)
+# ------------------------------------------------------------------------------
+dataset:
+  _target_: diffusion_policy.dataset.zarr_dataset.ZarrDataset 
+  # 🔥 修改：同步更新数据路径
+  dataset_path: /home/eren/DiffusionPolicy/zarr_data/my_robot_dataE.zarr
+  
+  # 内存优化开关
+  load_to_ram: False
+  
+  # 采样参数
+  horizon: ${horizon}               # 预测视界 (16)
+  pad_before: ${eval:'${n_obs_steps}-1'} 
+  pad_after: ${eval:'${n_action_steps}-1'} 
+  seed: 42                          
+  val_ratio: 0.05                   # 5% 验证集
+  n_obs_steps: ${n_obs_steps}       # 观测历史 (2)
+
+# ------------------------------------------------------------------------------
+# 4. 模型保存策略 (Checkpoint)
+# ------------------------------------------------------------------------------
+checkpoint:
+  topk:
+    monitor_key: train_loss         
+    mode: min                       
+    save_top_k: 5                   
+    format_str: "epoch={epoch:03d}-train_loss={train_loss:.3f}.ckpt"
+  save_last_ckpt: True              
+  save_last_snapshot: False

@@ -18,7 +18,7 @@
 
 #仅收发消息，数据纬度（接口）一致时，任何模型推理节点都可以使用。
 
-
+# 以上所有话题，都是忽略某个话题后，既不接受也不发送，但是会在zmq补位是吧
 
 #完整18维顺序: [L(7), R(7), H(2), GL(1), GR(1)]
 #“动作 (Action)”方向上取消了补全，但在“观测 (Observation)”方向上必须保留补全（占位）来保证[L(7), R(7), H(2), GL(1), GR(1)]顺序始终不变，但是rosagent可以不收发想要忽视的话题。
@@ -30,7 +30,7 @@ from rclpy.node import Node
 # ==============================================================================
 # 1. 库导入
 # ==============================================================================
-from sensor_msgs.msg import CompressedImage  # 用于接收压缩图像
+from sensor_msgs.msg import CompressedImage  # 用于接收压缩图像 (RGB/深度)
 from geometry_msgs.msg import PoseStamped    # 用于接收/发送机械臂位姿 (XYZ + 四元数)
 from sensor_msgs.msg import JointState       # 用于接收/发送夹爪和头部状态
 from std_msgs.msg import Float64MultiArray   # 用于发送头部指令
@@ -55,6 +55,10 @@ CONTROL_MODE = 'left'
 # False: 彻底断开连接 (不订阅也不发布)，节省带宽和资源
 ENABLE_IMG_MAIN = True   
 ENABLE_IMG_SEC  = True   
+# 🔥 [新增] 深度相机开关
+ENABLE_DEPTH_MAIN = True
+ENABLE_DEPTH_SEC  = False # 如果不需要副摄深度，可设为 False
+
 ENABLE_ARM_LEFT = True   
 ENABLE_ARM_RIGHT= False   
 ENABLE_HEAD     = False   # <--- 设为 False 时，ROS层彻底忽略头部，但 ZMQ 层仍会补零占位
@@ -65,6 +69,12 @@ ENABLE_GRIP_R   = False
 # 输入话题 (Subscribers)
 TOPIC_IMG_MAIN      = '/zed/zed_node/rgb/color/rect/image/compressed'
 TOPIC_IMG_SEC       = '/camera/camera/color/image_rect_raw/compressed'
+
+# 🔥 [新增] 深度话题配置
+# 注意：通常深度图也建议使用 compressedDepth 格式以节省带宽
+TOPIC_DEPTH_MAIN    = '/zed/zed_node/depth/depth_registered/compressedDepth'
+TOPIC_DEPTH_SEC     = '/camera/camera/aligned_depth_to_color/image_raw/compressedDepth'
+
 TOPIC_POSE_LEFT     = '/motion_control/pose_ee_arm_left'
 TOPIC_POSE_RIGHT    = '/motion_control/pose_ee_arm_right'
 TOPIC_HEAD_FB       = '/head/joint_states'             
@@ -101,6 +111,11 @@ class BridgeNode(Node):
         # 用于存储最新的传感器数据，如果没有收到数据则为 None
         self.latest_img_main = None 
         self.latest_img_sec  = None  
+        
+        # 🔥 [新增] 深度数据缓冲区
+        self.latest_depth_main = None
+        self.latest_depth_sec  = None
+
         self.latest_pose_l   = None
         self.latest_pose_r   = None
         self.latest_head     = None
@@ -119,6 +134,10 @@ class BridgeNode(Node):
         if ENABLE_IMG_MAIN: self.create_subscription(CompressedImage, TOPIC_IMG_MAIN, self.img_main_cb, 10)
         if ENABLE_IMG_SEC:  self.create_subscription(CompressedImage, TOPIC_IMG_SEC,  self.img_sec_cb, 10)
         
+        # 🔥 [新增] 深度订阅者
+        if ENABLE_DEPTH_MAIN: self.create_subscription(CompressedImage, TOPIC_DEPTH_MAIN, self.depth_main_cb, 10)
+        if ENABLE_DEPTH_SEC:  self.create_subscription(CompressedImage, TOPIC_DEPTH_SEC,  self.depth_sec_cb, 10)
+
         # 机械臂 Pose
         if ENABLE_ARM_LEFT: self.create_subscription(PoseStamped, TOPIC_POSE_LEFT, self.pose_l_cb, 10)
         if ENABLE_ARM_RIGHT:self.create_subscription(PoseStamped, TOPIC_POSE_RIGHT, self.pose_r_cb, 10)
@@ -147,8 +166,13 @@ class BridgeNode(Node):
         # --- 打印启动时的任务清单 ---
         # 让你清楚知道脚本在等待哪些设备上线
         required_list = []
-        if ENABLE_IMG_MAIN: required_list.append("📷a主摄")
-        if ENABLE_IMG_SEC:  required_list.append("📷副摄")
+        if ENABLE_IMG_MAIN: required_list.append("📷RGB主")
+        if ENABLE_IMG_SEC:  required_list.append("📷RGB副")
+        
+        # 🔥 [新增] 打印深度状态
+        if ENABLE_DEPTH_MAIN: required_list.append("🌊深度主")
+        if ENABLE_DEPTH_SEC:  required_list.append("🌊深度副")
+
         if ENABLE_HEAD: required_list.append("😐头部")
         
         if CONTROL_MODE == 'left':
@@ -167,6 +191,11 @@ class BridgeNode(Node):
     def img_main_cb(self, msg): self.latest_img_main = msg.data 
     def img_sec_cb(self, msg):  self.latest_img_sec = msg.data
     
+    # 🔥 [新增] 深度回调：直接保存原始字节数据
+    # Inference 端会负责解码 (CompressedDepth 或 Raw)
+    def depth_main_cb(self, msg): self.latest_depth_main = msg.data
+    def depth_sec_cb(self, msg):  self.latest_depth_sec = msg.data
+
     # 提取位姿 (x,y,z, qx,qy,qz,qw)
     def pose_l_cb(self, msg): self.latest_pose_l = self._extract_pose(msg)
     def pose_r_cb(self, msg): self.latest_pose_r = self._extract_pose(msg)
@@ -211,9 +240,13 @@ class BridgeNode(Node):
         """
         missing = []
         
-        # 1. 检查相机
-        if ENABLE_IMG_MAIN and self.latest_img_main is None: missing.append("主摄")
-        if ENABLE_IMG_SEC  and self.latest_img_sec is None:  missing.append("副摄")
+        # 1. 检查 RGB 相机
+        if ENABLE_IMG_MAIN and self.latest_img_main is None: missing.append("RGB主")
+        if ENABLE_IMG_SEC  and self.latest_img_sec is None:  missing.append("RGB副")
+
+        # 🔥 [新增] 检查 深度 相机
+        if ENABLE_DEPTH_MAIN and self.latest_depth_main is None: missing.append("深度主")
+        if ENABLE_DEPTH_SEC  and self.latest_depth_sec  is None: missing.append("深度副")
         
         # 2. 检查头部 (如果启用了的话)
         if ENABLE_HEAD and self.latest_head is None: missing.append("头部")
@@ -248,54 +281,67 @@ class BridgeNode(Node):
         if not self.is_system_ready:
             if self.check_system_readiness():
                 self.is_system_ready = True
-                self.get_logger().info("✅ 所有必需话题已就绪！ROS Bridge 开始工作 🚀")
+                self.get_logger().info("✅ 系统就绪！ROS Bridge 开始工作")
             else: return 
 
         try:
-            # 2. 非阻塞接收 ZMQ 请求
             try:
                 message = self.socket.recv(flags=zmq.NOBLOCK)
-            except zmq.Again: pass # 没有请求，跳过
+            except zmq.Again: pass
             else:
-                # === 处理观测请求 (Inference Node 要数据) ===
                 if message == b"GET_OBS":
-                    # 🔥 [补零占位逻辑] 
-                    # 无论 ENABLE_HEAD 是 True 还是 False，这里都必须保证数据结构完整
-                    # 这样 Inference Node 才能用固定的索引 (切片) 提取数据
-                    
-                    p_l = self.latest_pose_l if (ENABLE_ARM_LEFT and self.latest_pose_l is not None) else np.zeros(7, dtype=np.float32)
-                    p_r = self.latest_pose_r if (ENABLE_ARM_RIGHT and self.latest_pose_r is not None) else np.zeros(7, dtype=np.float32)
-                    
-                    # 即使头部被禁用，也要填入 [0.0, 0.0] 占位
-                    hd  = self.latest_head if (ENABLE_HEAD and self.latest_head is not None) else np.zeros(2, dtype=np.float32)
-                    
-                    g_l = self.latest_grip_l if (ENABLE_GRIP_L and self.latest_grip_l is not None) else np.zeros(1, dtype=np.float32)
-                    g_r = self.latest_grip_r if (ENABLE_GRIP_R and self.latest_grip_r is not None) else np.zeros(1, dtype=np.float32)
+                    # --- 1. 获取基础数据 (存在则取值，不存在则补零用于临时计算) ---
+                    p_l = self.latest_pose_l if self.latest_pose_l is not None else np.zeros(7, dtype=np.float32)
+                    p_r = self.latest_pose_r if self.latest_pose_r is not None else np.zeros(7, dtype=np.float32)
+                    hd  = self.latest_head if self.latest_head is not None else np.zeros(2, dtype=np.float32)
+                    g_l = self.latest_grip_l if self.latest_grip_l is not None else np.zeros(1, dtype=np.float32)
+                    g_r = self.latest_grip_r if self.latest_grip_r is not None else np.zeros(1, dtype=np.float32)
 
-                    # 拼装成标准的 18维 向量
-                    combined_state = np.concatenate([p_l, p_r, hd, g_l, g_r], axis=0)
+                    # --- 2. 🔥[核心修改] 根据模式组装向量 (必须与训练数据 Zarr 严格一致) ---
+                    state_list = []
                     
+                    if CONTROL_MODE == 'dual':
+                        # 双臂模式: [左臂, 右臂, 头(可选), 左爪, 右爪]
+                        state_list.append(p_l)
+                        state_list.append(p_r)
+                        if ENABLE_HEAD: state_list.append(hd) # 如果训练有头，这里必须有
+                        state_list.append(g_l)
+                        state_list.append(g_r)
+                        
+                    elif CONTROL_MODE == 'left':
+                        # 单左臂模式: [左臂, 头(可选), 左爪]
+                        state_list.append(p_l)
+                        if ENABLE_HEAD: state_list.append(hd)
+                        state_list.append(g_l)
+                        
+                    elif CONTROL_MODE == 'right':
+                        # 单右臂模式: [右臂, 头(可选), 右爪]
+                        state_list.append(p_r)
+                        if ENABLE_HEAD: state_list.append(hd)
+                        state_list.append(g_r)
+
+                    # 拼接最终向量
+                    final_state = np.concatenate(state_list, axis=0)
+                    
+                    # 打印一下维度，方便你调试 (确认是否为 8, 10, 16, 18)
+                    # print(f"Sending State Dim: {final_state.shape}")
+
                     data = {
                         'img': self.latest_img_main, 
                         'img_second': self.latest_img_sec,
-                        'pose': combined_state
+                        'depth': self.latest_depth_main,        # 🔥 别忘了深度
+                        'depth_second': self.latest_depth_sec,  # 🔥 别忘了深度
+                        'pose': final_state
                     }
-                    self.socket.send_pyobj(data) # 发送回给推理节点
+                    self.socket.send_pyobj(data)
             
-                # === 处理动作请求 (Inference Node 发指令) ===
                 elif message.startswith(b"ACTION"):
+                    # ... (处理动作部分保持不变) ...
                     try:
                         new_action = pickle.loads(message[6:])
-                        self.target_action = new_action # 更新目标
-                        
-                        # 初始化 current_action
-                        if self.current_action is None: 
-                            self.current_action = new_action
-                        
-                        # 如果模型切换了 (例如从单臂切到双臂)，重置动作以防维度不匹配
-                        if len(self.current_action) != len(new_action):
-                            self.current_action = new_action
-                            
+                        self.target_action = new_action
+                        if self.current_action is None: self.current_action = new_action
+                        if len(self.current_action) != len(new_action): self.current_action = new_action
                         self.socket.send(b"OK")
                     except: self.socket.send(b"ERR")
                     
@@ -329,9 +375,7 @@ class BridgeNode(Node):
             if n == 18 and ENABLE_HEAD:
                 self._pub_head(action[14:16])
             
-            # 夹爪索引计算: 
-            # 如果是 18维，左爪在16(14+2)，右爪在17(15+2)
-            # 如果是 16维，左爪在14(14+0)，右爪在15(15+0)
+            # 夹爪索引计算
             offset = 2 if n == 18 else 0
             
             if ENABLE_GRIP_L: self._pub_grip(self.pub_grip_l, GRIP_L_NAME_CMD, action[14 + offset])

@@ -1,0 +1,88 @@
+# ==============================================================================
+# 任务定义： my_robot_taskD (双目 RGB + 单目 Depth + 8维控制)
+# ==============================================================================
+
+name: my_robot_taskF_left_single_depth # 🔥 改名：标记为单深度
+
+defaults:
+  - _self_          
+
+# ------------------------------------------------------------------------------
+# 1. 数据集路径与模型输入规格
+# ------------------------------------------------------------------------------
+
+image_shape: [3, 96, 96] 
+depth_shape: [1, 96, 96] # 单通道深度图
+
+# 指向包含深度信息的 Zarr 文件 (文件里虽然有双目深度，但我们可以只读其中一个)
+dataset_path: /home/eren/DiffusionPolicy/zarr_data/my_robot_dataA_left_depth.zarr
+
+# 定义模型输入和输出的形状
+shape_meta: &shape_meta
+  obs:
+    # --- 相机 1 (RGB) ---
+    image:
+      shape: ${task.image_shape}
+      type: rgb
+    
+    # --- 相机 2 (RGB) ---
+    # (如果你想完全变成单相机模式，把下面这个 image_second 也注释掉即可)
+    image_second:
+      shape: ${task.image_shape}
+      type: rgb
+
+    # --- 🔥 [保留] 相机 1 (Depth) ---
+    # 对应 Zarr 中的 'depth' 数组
+    depth:
+      shape: ${task.depth_shape}
+      type: image 
+
+    # --- 🔥 [删除/注释] 相机 2 (Depth) ---
+    # 我们不再使用 'depth_second'，模型就不会去加载它
+    # depth_second:
+    #   shape: ${task.depth_shape}
+    #   type: image
+
+    # --- 机器人状态 (8维) ---
+    agent_pos:
+      shape: [8]                 
+      type: low_dim               
+  
+  action: 
+    shape: [8]                   
+
+# ------------------------------------------------------------------------------
+# 2. 评估器 (Runner)
+# ------------------------------------------------------------------------------
+env_runner:
+  _target_: diffusion_policy.env_runner.dummy_runner.DummyRunner 
+  max_steps: 0                      
+  n_envs: 0                         
+
+# ------------------------------------------------------------------------------
+# 3. 数据集加载器 (Dataset)
+# ------------------------------------------------------------------------------
+dataset:
+  _target_: diffusion_policy.dataset.zarr_dataset.ZarrDataset 
+  dataset_path: ${task.dataset_path} 
+
+  load_to_ram: False
+  
+  horizon: ${horizon}               
+  pad_before: ${eval:'${n_obs_steps}-1'} 
+  pad_after: ${eval:'${n_action_steps}-1'} 
+  seed: 42                          
+  val_ratio: 0.05                   
+  n_obs_steps: ${n_obs_steps}       
+
+# ------------------------------------------------------------------------------
+# 4. 模型保存策略 (Checkpoint)
+# ------------------------------------------------------------------------------
+checkpoint:
+  topk:
+    monitor_key: train_loss         
+    mode: min                       
+    save_top_k: 5                   
+    format_str: "epoch={epoch:03d}-train_loss={train_loss:.3f}.ckpt"
+  save_last_ckpt: True              
+  save_last_snapshot: False

@@ -620,3 +620,7 @@ ros_agent 会：在这 100ms 期间，利用插值算法，把这一个动作拆
 如果显卡吃不消：减小 DDIM_STEPS (比如从 15 降到 10)。这不需要重新训练模型！
 如果还不行：只能重新训练，换一个更小的骨干网络（比如把 ResNet50 换成 ResNet18），这才会用到新的 .ckpt。
 一句话总结： ros_agent 保障平滑，inference_node 里的 GPU 和 DDIM步数 决定极速。你的 .ckpt 是发动机引擎，但 DDIM_STEPS 是油门，你可以踩深点也可以踩浅点。
+
+
+40,rosagent不可以使用不处理话题但是在zmq把缺失话题进行补位的逻辑：
+          虽然这么做在rosagent和inferencenode之间可行，但是转换脚本不可以，转换脚本的索引根据话题配置进行改变，zmq的索引固定会造成位置错乱。

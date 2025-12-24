@@ -53,12 +53,12 @@ from diffusers.schedulers.scheduling_ddim import DDIMScheduler
 CONTROL_MODE = 'left' 
 
 # 1. 模型路径 (.ckpt 文件包含权重和配置)
-CHECKPOINT_PATH = '/home/eren/DiffusionPolicy/diffusion_policy/data/outputs/2025.12.23/01.06.28_train_diffusion_unet_hybrid_my_robot_taskF_left/checkpoints/epoch=0050-train_loss=0.019.ckpt'
+CHECKPOINT_PATH = '/home/eren/DiffusionPolicy/diffusion_policy/data/outputs/2025.12.23/07.03.24_train_diffusion_unet_hybrid_my_robot_taskF_left/checkpoints/epoch=0100-train_loss=0.007.ckpt'
 
 # 2. 控制参数
 MAX_STEPS = 16       # 动作视窗大小：模型一次预测未来 16 步动作  # 预测视界 (Prediction Horizon)：模型一次推理会预测未来多少步的动作。
 EXEC_STEPS = 8       # 执行步数：虽然预测 16 步，但我们只执行前 8 步 ，然后再次推理，这样更鲁棒。
-CONTROL_RATE = 5.0  # 控制频率：5Hz （1s五次）(即每 200ms 循环一次)
+CONTROL_RATE = 3.0  # 控制频率：5Hz （1s五次）(即每 200ms 循环一次)
 # 5Hz 锁定：使用 precise_sleep (高精度睡眠) 替代普通的 time.sleep。
 # 原理：它会计算推理消耗的时间，动态调整睡眠时间。
 # 例如：目标 200ms 一次。如果推理用了 180ms，它就只睡 20ms。

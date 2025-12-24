@@ -4,7 +4,14 @@
 
 #dual cmera
 
-name: my_robot_taskF_left # 🔥 修改：任务名称更新
+#  horizon: ${horizon}               # 16  模型一次性预测未来 16 步 的动作。
+#   pad_before: ${eval:'${n_obs_steps}-1'} 
+#   pad_after: ${eval:'${n_action_steps}-1'} 
+#   seed: 42                          
+#   val_ratio: 0.05                   #抽取验证集比例
+#   n_obs_steps: ${n_obs_steps}       # 2  模型会看 当前帧 + 上一帧 (一共2帧) 来做决策。
+
+name: my_robot_taskF_left # 🔥 
 
 defaults:
   - _self_          
@@ -60,12 +67,12 @@ dataset:
 
   load_to_ram: False
   
-  horizon: ${horizon}               # 16
+  horizon: ${horizon}               # 16  模型一次性预测未来 16 步 的动作。
   pad_before: ${eval:'${n_obs_steps}-1'} 
   pad_after: ${eval:'${n_action_steps}-1'} 
   seed: 42                          
-  val_ratio: 0.05                   
-  n_obs_steps: ${n_obs_steps}       # 2
+  val_ratio: 0.05                   #抽取验证集比例
+  n_obs_steps: ${n_obs_steps}       # 2  模型会看 当前帧 + 上一帧 (一共2帧) 来做决策。
 
 # ------------------------------------------------------------------------------
 # 4. 模型保存策略 (Checkpoint)
