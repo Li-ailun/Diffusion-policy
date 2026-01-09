@@ -1,8 +1,8 @@
 # ==============================================================================
-# 任务定义： my_robot_taskD (双目 RGB + 双目 Depth + 8维控制)
+# 任务定义： my_robot_taskF_left_depth (双目RGB + 双目Depth + 8维控制)
 # ==============================================================================
 
-name: my_robot_taskF_left_depth # 🔥 建议改个名区分
+name: my_robot_taskF_left_depth
 
 defaults:
   - _self_          
@@ -12,13 +12,11 @@ defaults:
 # ------------------------------------------------------------------------------
 
 image_shape: [3, 96, 96] 
-# 🔥 [新增] 定义深度图形状 (单通道)
-depth_shape: [1, 96, 96]
+# 🔥 [关键修改] 为了兼容 ResNet，我们在 Config 里把它伪装成 3 通道
+depth_shape: [3, 96, 96]
 
-# 🔥 [修改] 必须指向你刚才生成的、包含深度数据的 Zarr 文件
 dataset_path: /home/eren/DiffusionPolicy/zarr_data/my_robot_dataA_left_depth.zarr
 
-# 定义模型输入和输出的形状 (Model Input/Output Contract)
 shape_meta: &shape_meta
   obs:
     # --- 相机 1 (RGB) ---
@@ -31,20 +29,18 @@ shape_meta: &shape_meta
       shape: ${task.image_shape}
       type: rgb
 
-    # --- 🔥 [新增] 相机 1 (Depth) ---
-    # 名字必须与 Zarr 文件里的 group 名字 ('depth') 一致
+    # --- 🔥 相机 1 (Depth) ---
     depth:
-      shape: ${task.depth_shape}
-      type: image # 或者使用 rgb，但在某些代码库版本中用 image 区分处理方式
+      shape: ${task.depth_shape} # [3, 96, 96]
+      type: rgb                  # 🔥 改为 rgb 以触发 Visual Encoder
 
-    # --- 🔥 [新增] 相机 2 (Depth) ---
-    # 名字必须与 Zarr 文件里的 group 名字 ('depth_second') 一致
+    # --- 🔥 相机 2 (Depth) ---
     depth_second:
-      shape: ${task.depth_shape}
-      type: image
+      shape: ${task.depth_shape} # [3, 96, 96]
+      type: rgb                  # 🔥 改为 rgb
 
     # --- 机器人状态 (8维) ---
-    # 根据你上一个脚本的配置 (USE_HEAD=False)，单臂(7)+夹爪(1)=8维
+    # ⚠️ 务必确认你的 Zarr 文件里 agent_pos 确实是 8 列
     agent_pos:
       shape: [8]                 
       type: low_dim               
@@ -53,7 +49,7 @@ shape_meta: &shape_meta
     shape: [8]                   
 
 # ------------------------------------------------------------------------------
-# 2. 评估器 (Runner)
+# 2. 评估器
 # ------------------------------------------------------------------------------
 env_runner:
   _target_: diffusion_policy.env_runner.dummy_runner.DummyRunner 
@@ -61,12 +57,11 @@ env_runner:
   n_envs: 0                         
 
 # ------------------------------------------------------------------------------
-# 3. 数据集加载器 (Dataset)
+# 3. 数据集加载器
 # ------------------------------------------------------------------------------
 dataset:
   _target_: diffusion_policy.dataset.zarr_dataset.ZarrDataset 
-  # 🔥 [修改] 同步更新数据路径
-  dataset_path: ${task.dataset_path} # 这里可以使用变量引用，防止漏改
+  dataset_path: ${task.dataset_path}
 
   load_to_ram: False
   
@@ -76,9 +71,9 @@ dataset:
   seed: 42                          
   val_ratio: 0.05                   
   n_obs_steps: ${n_obs_steps}       
-
+  
 # ------------------------------------------------------------------------------
-# 4. 模型保存策略 (Checkpoint)
+# 4. Checkpoint
 # ------------------------------------------------------------------------------
 checkpoint:
   topk:

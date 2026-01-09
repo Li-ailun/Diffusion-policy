@@ -67,7 +67,7 @@ from diffusers.schedulers.scheduling_ddim import DDIMScheduler
 CONTROL_MODE = 'left' 
 
 # 1. 模型路径
-CHECKPOINT_PATH = '/home/eren/DiffusionPolicy/diffusion_policy/data/outputs/2025.12.23/07.03.24_train_diffusion_unet_hybrid_my_robot_taskF_left/checkpoints/epoch=0100-train_loss=0.007.ckpt'
+CHECKPOINT_PATH = '/home/eren/DiffusionPolicy/diffusion_policy/data/outputs/2026.01.08/22.53.52_train_diffusion_unet_hybrid_taskA_single_camera_RGBD/checkpoints/epoch=0050-train_loss=0.003.ckpt'
 
 # 2. 控制参数
 MAX_STEPS = 16       # 动作视窗大小：模型一次预测未来 16 步动作  # 预测视界 (Prediction Horizon)：模型一次推理会预测未来多少步的动作。
@@ -81,6 +81,10 @@ CONTROL_RATE = 3.0  # 控制频率：5Hz （1s五次）(即每 200ms 循环一�
 # 3. 图像解码开关 (True=接收JPEG流自己解压; False=接收Raw Bytes)
 IS_COMPRESSED_IMAGE = True 
 IMG_SIZE = 96        # 🔥 [关键] 模型输入的深度图像大小，必须提前进行定义，
+
+# 🔥 [新增] 深度图归一化参数 (必须与 Dataset 代码保持一致！)
+# D405 桌面抓取，建议 1000.0 (1米)
+MAX_DEPTH_MM = 1000.0
 
 # 4. DDIM 加速配置（用于加快推理速度）
 # True: 启用 DDIM 加速 (推荐，推理快)（去噪10-20步获得位姿规划）
@@ -167,7 +171,7 @@ class InferenceClient:
         
         # 检查是否包含副摄 RGB
         self.use_second_camera = 'image_second' in obs_shape
-        # 🔥 [新增] 检查是否包含深度图
+        # 检查是否包含深度图
         self.use_depth = 'depth' in obs_shape
         self.use_depth_second = 'depth_second' in obs_shape
         
@@ -191,7 +195,7 @@ class InferenceClient:
         else:
             self.obs_image_second_deque = None   
         
-        # 🔥 [新增] 深度 队列
+        # 深度 队列
         self.obs_depth_deque = collections.deque(maxlen=self.n_obs_steps) if self.use_depth else None
         self.obs_depth_second_deque = collections.deque(maxlen=self.n_obs_steps) if self.use_depth_second else None
 
@@ -216,7 +220,13 @@ class InferenceClient:
         return cv2.cvtColor(img, cv2.COLOR_BGR2RGB) # BGR -> RGB
 
     def preprocess_depth(self, depth_bytes):
-        """🔥 [新增] 深度图解码与预处理"""
+        """
+        🔥 [核心修改] 深度图解码与预处理
+        必须严格复刻 Training Dataset 里的逻辑：
+        1. 归一化 (除以 1000.0)
+        2. 截断 (Clamp 0~1)
+        3. 通道复制 (1 -> 3通道)
+        """
         if depth_bytes is None: return None
         np_arr = np.frombuffer(depth_bytes, np.uint8)
         
@@ -226,14 +236,22 @@ class InferenceClient:
             depth = cv2.imdecode(np_arr[12:], cv2.IMREAD_UNCHANGED)
         if depth is None: return None
 
-        # 2. 缩放 (最近邻)
+        # 2. 缩放 (最近邻插值，保持物理意义)
         depth = cv2.resize(depth, (IMG_SIZE, IMG_SIZE), interpolation=cv2.INTER_NEAREST)
         
-        # 3. 归一化 (0-65535 -> 0.0-1.0)
-        depth = depth.astype(np.float32) / 65535.0
+        # 3. 🔥 [修改] 归一化与截断
+        # 使用 1000.0 作为分母，任何超过 1m 的背景噪点(9419)都会被变成 >1.0
+        depth = depth.astype(np.float32) / MAX_DEPTH_MM
+        # 强制截断，将背景变为纯色 (1.0)
+        depth = np.clip(depth, 0.0, 1.0)
         
         # 4. 增加通道维度 (H, W) -> (1, H, W)
         depth = depth[None, ...] 
+
+        # 5. 🔥 [修改] 伪彩图转换 (兼容 ResNet)
+        # 必须将 (1, H, W) 复制成 (3, H, W)
+        depth = np.repeat(depth, 3, axis=0)
+
         return depth
 
     # ==========================================================================
@@ -242,7 +260,7 @@ class InferenceClient:
     def get_observation(self):
         # 1. 请求数据
         self.socket.send(b"GET_OBS")
-        data = self.socket.recv_pyobj() # {'img', 'img_second', 'depth', 'depth_second', 'pose'}
+        data = self.socket.recv_pyobj() 
         if data is None: return None
         
         # 2. RGB 解码
@@ -254,9 +272,10 @@ class InferenceClient:
             raw_img2 = self.decode_rgb(data.get('img_second'))
             if raw_img2 is None: return None
             
-        # 3. 🔥 [新增] 深度处理 (直接在这里转为 tensor 格式的 numpy array)
+        # 3. 深度处理
         proc_depth1 = None
         if self.use_depth:
+            # ros_agent 发来的 depth 数据 key 必须也是 'depth'
             proc_depth1 = self.preprocess_depth(data.get('depth'))
             if proc_depth1 is None: return None
 
@@ -265,7 +284,7 @@ class InferenceClient:
             proc_depth2 = self.preprocess_depth(data.get('depth_second'))
             if proc_depth2 is None: return None
 
-        # 4. Pose 切片 (处理 18维 -> 8/10维)
+        # 4. Pose 切片
         ros_pose = data['pose'] 
         if len(ros_pose) < 18:
             print(f"❌ 错误: ROS 数据维度不足 18 (收到了 {len(ros_pose)})")
@@ -295,7 +314,7 @@ class InferenceClient:
 
         model_input_pose = np.concatenate(components)
 
-        # 5. 构造 RGB 字典 (用于 get_real_obs_dict 处理)
+        # 5. 构造 RGB 字典 (用于官方工具 Crop/Resize)
         env_obs = {
             'image': raw_img1[None, ...], 
             'agent_pos': model_input_pose[None, ...] 
@@ -303,10 +322,9 @@ class InferenceClient:
         if self.use_second_camera:
             env_obs['image_second'] = raw_img2[None, ...]
 
-        # 调用官方工具 Resize/Crop RGB
         obs_dict = get_real_obs_dict(env_obs=env_obs, shape_meta=self.cfg.task.shape_meta)
         
-        # 返回所有结果
+        # 返回结果
         result = {
             'image': obs_dict['image'][0],
             'agent_pos': obs_dict['agent_pos'][0],
@@ -335,14 +353,12 @@ class InferenceClient:
             if action[0] < LIMIT_LEFT_X_MIN: is_safe = False
             if action[7] < LIMIT_RIGHT_X_MIN: is_safe = False
 
-        # 头部检查
         if n_dim in [10, 18]:
             h_idx = 7 if n_dim == 10 else 14
             h_yaw, h_pitch = action[h_idx], action[h_idx+1]
             if abs(h_yaw) > LIMIT_HEAD_YAW or h_pitch < LIMIT_HEAD_PITCH_UP or h_pitch > LIMIT_HEAD_PITCH_DOWN:
                 is_safe = False
 
-        # 夹爪限位
         action[-1] = max(LIMIT_GRIPPER_MIN, min(LIMIT_GRIPPER_MAX, current_grip))
         if CONTROL_MODE == 'dual':
              idx = 17 if n_dim == 18 else 15
@@ -352,53 +368,26 @@ class InferenceClient:
             print("⚠️ 动作超出安全范围，已拦截")
             return
 
-        # 🔥 [新增] 增强报错诊断
         try:
-           # 1. 序列化数据
            msg_body = pickle.dumps(action)
            msg = b"ACTION" + msg_body
-           
-           # 2. 发送请求
-           self.socket.send(msg, flags=0) # flags=0 表示阻塞发送
-           
-           # 3. 等待确认 (这里最容易卡住或报错)
-           # 建议：如果不想无限死等，可以设置 socket.setsockopt(zmq.RCVTIMEO, 2000) # 2秒超时
+           self.socket.send(msg, flags=0) 
            response = self.socket.recv() 
-           
            if response != b"OK":
                print(f"⚠️ 警告: ROS Agent 返回异常 -> {response}")
 
         except zmq.ZMQError as e:
-            # 🔥 针对 ZMQ 的详细诊断
             print("\n" + "❌"*20)
             print(f"❌ 通信严重错误 (ZMQError): {e}")
-            
             if e.errno == zmq.EFSM:
-                print("   👉 原因: [状态机错乱]")
-                print("      你可能在上一次循环中 '发了请求但没收回信'，导致 ZMQ 卡死。")
-                print("      💡 建议: 重启 inference_node.py，这通常能解决问题。")
-            
+                print("   👉 原因: [状态机错乱] 建议重启 inference_node.py")
             elif e.errno == zmq.EAGAIN:
-                print("   👉 原因: [超时]")
-                print("      ROS Agent 太久没有回复。")
-                print("      💡 建议: 检查 ros_agent.py 是否还活着？")
-                
-            elif e.errno == 111 or "Connection refused" in str(e): # ECONNREFUSED
-                 print("   👉 原因: [连接被拒]")
-                 print("      找不到 ROS Agent。")
-                 print("      💡 建议: 请先启动 ros_agent.py，或者检查 /tmp/ros_dp_socket 是否存在。")
-            
-            else:
-                print("   👉 原因: 其他 ZMQ 底层错误。建议重启双方脚本。")
-            
+                print("   👉 原因: [超时] ROS Agent 未响应")
+            elif e.errno == 111 or "Connection refused" in str(e): 
+                 print("   👉 原因: [连接被拒] 请先启动 ros_agent.py")
             print("❌"*20 + "\n")
 
-        except pickle.PicklingError as e:
-            print(f"❌ 数据序列化错误: {e}")
-            print("   👉 你的 action 数据里包含了无法被 Pickle 打包的对象（比如 lambda 函数等）。")
-
         except Exception as e:
-            # 其他未知错误
             print(f"❌ 发送动作未知错误: {type(e).__name__}: {e}")
 
     # ==========================================================================
@@ -423,7 +412,6 @@ class InferenceClient:
                 continue
             
             # 2. 填充历史 Buffer
-            # (如果队列是空的，就多填几次直到填满 N 步)
             fill_steps = self.n_obs_steps if len(self.obs_image_deque) == 0 else 1
             
             for _ in range(fill_steps):
@@ -431,15 +419,13 @@ class InferenceClient:
                 self.obs_state_deque.append(obs_data['agent_pos'])
                 if self.use_second_camera: 
                     self.obs_image_second_deque.append(obs_data['image_second'])
-                # 🔥 [新增] 填充深度
                 if self.use_depth: 
                     self.obs_depth_deque.append(obs_data['depth'])
                 if self.use_depth_second:
                     self.obs_depth_second_deque.append(obs_data['depth_second'])
             
-            # 3. 模型推理 (当动作队列为空时)
+            # 3. 模型推理
             if len(self.action_queue) == 0:
-                # 准备 Batch
                 obs_batch = {
                     'image': torch.from_numpy(np.stack(self.obs_image_deque)).unsqueeze(0).to(self.device),
                     'agent_pos': torch.from_numpy(np.stack(self.obs_state_deque)).unsqueeze(0).to(self.device)
@@ -447,66 +433,34 @@ class InferenceClient:
                 if self.use_second_camera:
                     obs_batch['image_second'] = torch.from_numpy(np.stack(self.obs_image_second_deque)).unsqueeze(0).to(self.device)
                 
-                # 🔥 [新增] 放入深度图
                 if self.use_depth:
+                    # 这里的 stack 结果是 (T, 3, H, W)，unsqueeze 后变成 (1, T, 3, H, W)
                     obs_batch['depth'] = torch.from_numpy(np.stack(self.obs_depth_deque)).unsqueeze(0).to(self.device)
                 if self.use_depth_second:
                     obs_batch['depth_second'] = torch.from_numpy(np.stack(self.obs_depth_second_deque)).unsqueeze(0).to(self.device)
 
                 t_infer_start = time.time() 
                 
-                # 🔥 [新增] 增强推理诊断
                 try:
                     with torch.no_grad():
                         action_dict = self.policy.predict_action(obs_batch)
                 except RuntimeError as e:
                     err_msg = str(e)
                     print("\n" + "❌"*20)
-                    print(f"❌ 致命错误: 模型推理失败 (RuntimeError)")
-                    print(f"📄 错误详情: {err_msg}")
+                    print(f"❌ 致命错误: 模型推理失败")
+                    print(f"📄 详情: {err_msg}")
                     print("-" * 40)
-                    
-                    # --- 🕵️ 自动诊断模块 ---
                     print("🔍 [调试现场 - 输入数据形状]:")
                     for key, value in obs_batch.items():
                         if hasattr(value, 'shape'):
-                            print(f"   ➡️  {key}: {value.shape} (dtype={value.dtype})")
-                        else:
-                            print(f"   ➡️  {key}: {type(value)}")
-
-                    print("-" * 40)
-                    print("💡 [智能解决建议]:")
-                    
-                    # 诊断 1: 维度/形状不匹配
-                    if "size" in err_msg or "shape" in err_msg or "match" in err_msg:
-                        print("   👉 **维度不匹配**！请重点检查以下几点：")
-                        print("      1. 图像分辨率：模型需要的大小 vs 实际传入的大小。")
-                        print(f"      2. 状态维度 (agent_pos)：")
-                        print(f"         当前传入是 {obs_batch['agent_pos'].shape[-1]}维，请确认模型是否也是训练的这个维度？")
-                        print(f"         (单臂通常10/8维，双臂通常18/16维)")
-
-                    # 诊断 2: 设备不匹配
-                    elif "device" in err_msg:
-                        print("   👉 **设备不匹配** (CPU vs GPU)。")
-                        print("      请检查 tensor.to(self.device) 代码是否漏写。")
-
-                    # 诊断 3: 显存不足
-                    elif "memory" in err_msg:
-                        print("   👉 **显存不足** (OOM)。")
-                        print("      请关闭其他占用显存的程序，或重启计算机。")
-                    
-                    else:
-                        print("   👉 未知错误，请截图错误详情询问开发者。")
-                    
+                            print(f"   ➡️  {key}: {value.shape}")
                     print("❌"*20 + "\n")
-                    
                     time.sleep(5)
                     continue
 
                 t_infer_end = time.time()
                 print(f"⚡ 推理耗时: {(t_infer_end - t_infer_start)*1000:.1f} ms")
                 
-                # 提取动作
                 pred = action_dict['action'].cpu().numpy().squeeze(0)
                 for i in range(EXEC_STEPS): self.action_queue.append(pred[i])
 
@@ -514,26 +468,14 @@ class InferenceClient:
             action = self.action_queue.popleft()
             self.send_action(action)
             
-            # 5. 状态打印
             if self.loop_count % 10 == 0:
                 print(f"✅ [Step {self.loop_count}] Mode:[{CONTROL_MODE}]")
 
-            # 6. 精确控频 (含超时警告)
+            # 5. 控频
             t_now = time.monotonic()
             remaining_time = t_end - t_now
-            
             if remaining_time > 0: 
                 precise_sleep(remaining_time)
-            else:
-                lag_ms = abs(remaining_time) * 1000
-                if lag_ms > 2.0:
-                    print("\n" + "!"*50)
-                    print(f"⚠️  [警告] 循环严重超时! 滞后 {lag_ms:.1f} ms")
-                    print(f"⚠️  目标频率: {CONTROL_RATE}Hz")
-                    print("\n💡 [解决方案建议]:")
-                    print(f"1. 降低控制频率: 当前 {CONTROL_RATE}Hz -> 尝试 {max(1.0, CONTROL_RATE - 1.0)}Hz")
-                    print(f"2. 减少推理步数: 当前 DDIM_STEPS={DDIM_STEPS} -> 尝试 {max(1, DDIM_STEPS - 2)}")
-                    print("!"*50 + "\n")
             
             t_start = t_end
 

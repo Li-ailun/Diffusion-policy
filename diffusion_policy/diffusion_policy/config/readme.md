@@ -14,3 +14,7 @@
 train_bet_... (BET 算法，另一种早期的行为克隆)
 train_ibc_... (IBC 算法)
 train_robomimic_... (Robomimic 原生算法，你不需要)
+
+
+训练指令HF_ENDPOINT=https://hf-mirror.com python train.py   --config-name=train_diffusion_unet_hybrid_workspace   task=taskA_single_camera_RGBD   dataloader.num_workers=4   val_dataloader.num_workers=0 中
+         --config-name=train_diffusion_unet_hybrid_workspace 就是决定使用该目录中的哪些网络结构，但需要先进行修改才能使用，例如我没有仿真平台，需要删去仿真平台的依赖等。

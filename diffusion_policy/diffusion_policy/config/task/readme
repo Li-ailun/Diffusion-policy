@@ -1,0 +1,13 @@
+配置文件中 动作纬度直接改数值
+          图像，深度图等需要额外设置和删去，不可以直接改数值
+
+
+网络结构例如train_diffusion_unet_hybrid_workspace.yaml眼中：
+      RGB 图像和深度图（Depth）本质上都被视为“视觉类输入”（Visual Observation）。
+               它们在网络里的处理流程几乎是一模一样的，
+                    唯一的区别仅仅是**输入通道数（Channels）**不同。
+                                唯一的区别：输入“厚度”
+                                        RGB 图像 是“3层厚”的 (R, G, B)。
+                                        深度图 是“1层厚”的 (Distance)。
+                                        
+提取特征后和动作拼接后喂给核心的 Diffusion U-Net。

@@ -1,3 +1,11 @@
+#目前用的，hybid意味杂交输入（可以image也可以depth等，可以处理不是纯2d的rgb而是立体的输入）
+#它定义了 Policy (策略网络) 的结构。 它里面通常会有一行： _target_: diffusion_policy.model.vision.multi_image_obs_encoder.MultiImageObsEncoder
+#这个 Encoder 是动态的。只要你在 task.yaml 里把 depth 加进去了，这个 Encoder 就会自动扫描到，并自动为深度图创建一个 ResNet 处理通道。所以通常不需要改 Workspace 文件，只需要改 Task 文件。
+
+# 它会遍历 obs 下的所有键。如果发现有 type: rgb 的键（无论它叫 image 还是 depth），它都会自动为这个键实例化一个 ResNet 视觉编码器。
+# 这就是为什么我们之前要把 Depth 伪装成 3 通道 RGB 的原因 —— 因为这个通用的 Policy 看到 rgb 类型就会用 ResNet 去处理，它根本不知道那是深度图。
+
+
 defaults:
   - _self_
   - task: lift_image_abs

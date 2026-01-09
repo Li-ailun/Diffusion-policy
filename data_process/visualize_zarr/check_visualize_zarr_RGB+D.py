@@ -9,6 +9,8 @@
 
 #根据zarr数据自动拼接显示界面来观察数据内容
 
+#必须在开始训练之前检查zarr数据，观察数据是否对齐等！！！！！
+
 import zarr
 import cv2
 import numpy as np
@@ -17,37 +19,34 @@ import os
 import sys
 
 # ================= CONFIG (配置区域) =================
-ZARR_PATH = '/home/eren/DiffusionPolicy/zarr_data/my_robot_dataA_left_depth.zarr' # 🔥 确保这是带 depth 的文件名
+ZARR_PATH = '/home/eren/DiffusionPolicy/zarr_data/my_robot_dataF_left_depth.zarr'
 
 FPS = 15 
-SCALE = 1.0 
+SCALE = 2.0 
 # ====================================================
 
 def process_img_for_display(img_raw):
     """
-    🔥 [修改] 增强版图像处理函数：支持 RGB 和 Depth
+    处理图像：支持 RGB 和 Depth
     """
-    # 1. 处理通道维度 (C, H, W) -> (H, W, C)
     if img_raw.ndim == 3 and (img_raw.shape[0] == 3 or img_raw.shape[0] == 1): 
         img_raw = np.moveaxis(img_raw, 0, -1)
     
-    # 2. 判断是否为深度图 (通道数为 1)
     is_depth = (img_raw.ndim == 2) or (img_raw.ndim == 3 and img_raw.shape[-1] == 1)
 
     if is_depth:
-        # --- 深度图处理逻辑 ---
-        # 移除单通道维度 (H, W, 1) -> (H, W)
         depth_map = img_raw.squeeze()
-        
-        # 归一化到 0-255 (为了可视化)
-        # 使用 cv2.NORM_MINMAX 把深度的最小值映射到0，最大值映射到255
-        depth_norm = cv2.normalize(depth_map, None, 0, 255, cv2.NORM_MINMAX)
+        # 归一化深度图以便可视化 (0-255)
+        # 注意：这里的 min/max 是基于当前帧的，如果全黑可能是全0
+        min_val, max_val = np.min(depth_map), np.max(depth_map)
+        if max_val > min_val:
+            depth_norm = (depth_map - min_val) / (max_val - min_val) * 255
+        else:
+            depth_norm = depth_map * 0
+            
         depth_uint8 = depth_norm.astype(np.uint8)
-        
-        # 伪彩色化 (应用热力图颜色：近处暖色，远处冷色)
         img_display = cv2.applyColorMap(depth_uint8, cv2.COLORMAP_JET)
     else:
-        # --- RGB图处理逻辑 ---
         img_display = cv2.cvtColor(img_raw, cv2.COLOR_RGB2BGR)
 
     return img_display
@@ -99,6 +98,12 @@ def format_vector_display(vec):
             (f"Head: {head[0]:.2f}, {head[1]:.2f}", (255, 100, 255)),
             (f"Grip: {grip:.2f}", (0, 255, 0))
         ]
+    elif dim == 8: # 单臂无头
+        arm = vec[:3]; grip = vec[7]
+        return [
+            (f"Arm: {arm[0]:.2f}, {arm[1]:.2f}, {arm[2]:.2f}", (0, 255, 255)),
+            (f"Grip: {grip:.2f}", (0, 255, 0))
+        ]
     else:
         return [(f"Raw {dim}D: {vec[:4]}...", (200, 200, 200))]
 
@@ -117,9 +122,6 @@ def main():
     print_zarr_info(root)
 
     obs_group = root['data/obs']
-    
-    # 🔥 [修改] 搜索关键字增加 'depth'
-    # 这样代码就会把 'image', 'image_second', 'depth', 'depth_second' 都找出来
     img_keys = [k for k in obs_group.keys() if 'image' in k or 'camera' in k or 'depth' in k]
     img_keys.sort()
     
@@ -130,11 +132,9 @@ def main():
     print(f"✅ 发现视觉数据: {img_keys}")
     
     img_datasets = [obs_group[k] for k in img_keys]
-
     states = obs_group['agent_pos'] if 'agent_pos' in obs_group else obs_group['state']
     episode_ends = root['meta/episode_ends'][:]
     total_episodes = len(episode_ends)
-    total_steps = len(states)
     
     state_dim = states.shape[1]
     analyze_mode(state_dim)
@@ -145,18 +145,27 @@ def main():
     idx = 0
     
     paused = False
+    
+    # 🔥 [新增] 输入模式状态变量
     input_mode = False
     input_buffer = ""
 
     print("\n---------- 播放器就绪 ----------")
-    print("🎮 控制: [Space]=暂停, [N/B]=逐帧, [E]=跳转, [Q]=退出")
+    print("🎮 控制指南:")
+    print("  [Space] 暂停/播放")
+    print("  [N] 下一帧 (暂停时)")
+    print("  [B] 上一帧 (暂停时)")
+    print("  [Q] 退出")
+    print("  🔥 [E] 跳转到指定 Episode (输入数字后回车)")
+    print("--------------------------------")
 
     cv2.namedWindow('Zarr Player', cv2.WINDOW_NORMAL)
     cv2.moveWindow('Zarr Player', 100, 100)
 
     try:
         while True:
-            if idx >= end_idx:
+            # --- 自动播放逻辑 ---
+            if not input_mode and idx >= end_idx:
                 current_episode_idx += 1
                 if current_episode_idx >= total_episodes:
                     print("🏁 播放结束，重置到开头")
@@ -168,73 +177,106 @@ def main():
                     start_idx = end_idx
                     end_idx = episode_ends[current_episode_idx]
 
+            # --- 渲染图像 ---
             display_list = []
             for i, ds in enumerate(img_datasets):
-                raw = ds[idx]
-                # 🔥 [调用] 处理 RGB 或 深度
+                # 保护边界
+                safe_idx = min(idx, len(ds)-1)
+                raw = ds[safe_idx]
                 processed = process_img_for_display(raw)
-                
-                # 在图片左上角标记它是哪个 topic (如 depth, image)
                 label = img_keys[i]
                 cv2.putText(processed, label, (5, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0,0,255), 1)
-                
                 display_list.append(processed)
             
             combined_img = np.hstack(display_list)
             if SCALE != 1.0:
                 combined_img = cv2.resize(combined_img, (0, 0), fx=SCALE, fy=SCALE)
 
+            # --- 绘制信息 ---
             ep_step = idx - start_idx
             ep_len = end_idx - start_idx
             
             draw_text(combined_img, f"Episode: {current_episode_idx} / {total_episodes-1}", 0, (0, 255, 255))
             draw_text(combined_img, f"Step: {ep_step} / {ep_len} (Global: {idx})", 1)
             
-            s = states[idx]
+            # 绘制状态向量
+            safe_idx = min(idx, len(states)-1)
+            s = states[safe_idx]
             info_lines = format_vector_display(s)
             for i, (text, color) in enumerate(info_lines):
                 draw_text(combined_img, text, i+2, color)
 
+            # --- 🔥 [新增] 绘制输入框 (如果处于输入模式) ---
             if input_mode:
                 h, w = combined_img.shape[:2]
                 overlay = combined_img.copy()
-                cv2.rectangle(overlay, (0, h//2 - 50), (w, h//2 + 50), (0, 0, 0), -1)
-                cv2.addWeighted(overlay, 0.7, combined_img, 0.3, 0, combined_img)
+                # 绘制半透明黑色背景
+                cv2.rectangle(overlay, (0, h//2 - 40), (w, h//2 + 40), (0, 0, 0), -1)
+                cv2.addWeighted(overlay, 0.8, combined_img, 0.2, 0, combined_img)
+                
                 prompt = f"GOTO Episode (0-{total_episodes-1}): {input_buffer}_"
-                cv2.putText(combined_img, prompt, (50, h//2 + 10), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (0, 255, 0), 3)
+                # 居中文字
+                text_size = cv2.getTextSize(prompt, cv2.FONT_HERSHEY_SIMPLEX, 1.0, 2)[0]
+                text_x = (w - text_size[0]) // 2
+                cv2.putText(combined_img, prompt, (text_x, h//2 + 10), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 255, 0), 2)
 
             cv2.imshow('Zarr Player', combined_img)
 
+            # --- 键盘控制 ---
+            # 如果暂停或输入模式，无限等待；否则按 FPS 等待
             wait_time = 0 if (paused or input_mode) else int(1000/FPS)
             key = cv2.waitKey(wait_time) & 0xFF
 
-            if key == 3: raise KeyboardInterrupt
+            if key == 3: raise KeyboardInterrupt # Ctrl+C
+            
+            # 处理特殊按键 255 (无按键)
             if key == 255:
                 if not paused and not input_mode: idx += 1
                 continue
 
+            # --- 输入模式逻辑 ---
             if input_mode:
-                if key == 27: input_mode = False; input_buffer = ""
-                elif key == 13:
+                if key == 27: # ESC 取消
+                    input_mode = False
+                    input_buffer = ""
+                    print("🚫 取消跳转")
+                elif key == 13: # Enter 确认
                     if input_buffer.isdigit():
                         target_ep = int(input_buffer)
                         if 0 <= target_ep < total_episodes:
                             current_episode_idx = target_ep
+                            # 计算新的 start/end
                             start_idx = 0 if target_ep == 0 else episode_ends[target_ep - 1]
                             end_idx = episode_ends[target_ep]
                             idx = start_idx
-                            print(f"⏩ 跳转到 Episode {target_ep}")
-                    input_mode = False; input_buffer = ""
-                elif key == 8: input_buffer = input_buffer[:-1]
-                elif 48 <= key <= 57: input_buffer += chr(key)
+                            print(f"⏩ 跳转成功: Episode {target_ep}")
+                        else:
+                            print(f"⚠️ 范围错误: {target_ep} (最大 {total_episodes-1})")
+                    input_mode = False
+                    input_buffer = ""
+                elif key == 8: # Backspace
+                    input_buffer = input_buffer[:-1]
+                elif 48 <= key <= 57: # 数字 0-9
+                    input_buffer += chr(key)
+            
+            # --- 常规控制模式 ---
             else:
                 if key == ord('q'): break
                 elif key == ord(' '): paused = not paused
-                elif key == ord('n'): idx = min(idx + 1, end_idx - 1); paused = True
-                elif key == ord('b'): idx = max(idx - 1, start_idx); paused = True
-                elif key == ord('e'): input_mode = True; paused = True; input_buffer = ""
+                elif key == ord('n'): # Next frame
+                    idx = min(idx + 1, end_idx - 1)
+                    paused = True
+                elif key == ord('b'): # Back frame
+                    idx = max(idx - 1, start_idx)
+                    paused = True
+                elif key == ord('e'): # Enable Input Mode
+                    input_mode = True
+                    paused = True # 自动暂停方便输入
+                    input_buffer = ""
 
-            if not paused and not input_mode: idx += 1
+            # 自动前进
+            if not paused and not input_mode:
+                idx += 1
 
     except KeyboardInterrupt:
         print("\n👋 退出")

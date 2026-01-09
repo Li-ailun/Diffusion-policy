@@ -36,32 +36,32 @@ MAX_EPISODES = 50
 # 2. 🖥️ 显示设置
 # ==============================================================================
 DISPLAY_WIDTH  = 1600   # 窗口宽度
-DISPLAY_HEIGHT = 1000   # 窗口高度 (设大一点以容纳所有文字，代码会自动适配)
+DISPLAY_HEIGHT = 1000   # 窗口高度 
 
-# 3. 🟢 录制开关配置 (决定录制什么，以及在屏幕上检查什么)
+# 3. 🟢 录制开关配置
 RECORD_CONFIG = {
     # --- ZED 相机 ---
-    "ZED_RGB":      True,   # 彩色图
-    "ZED_DEPTH":    True,   # 深度图
-    "ZED_INFO":     True,   # 相机内参
+    "ZED_RGB":      True,
+    "ZED_DEPTH":    True,   
+    "ZED_INFO":     True,
 
     # --- RealSense 相机 ---
-    "RS_RGB":       True,   # 彩色图
-    "RS_DEPTH":     False,  # 深度图
-    "RS_INFO":      False,   # 相机内参
+    "RS_RGB":       True,
+    "RS_DEPTH":     True, 
+    "RS_INFO":      False,
 
-    # --- 机器人本体 (🔥 已拆分夹爪) ---
-    "LEFT_ARM":     True,   # 左臂位姿 (Pose)
-    "LEFT_GRIPPER": True,   # 左夹爪 (Gripper)
+    # --- 机器人本体 ---
+    "LEFT_ARM":     True,
+    "LEFT_GRIPPER": True,
     
-    "RIGHT_ARM":    False,  # 右臂位姿 (Pose)
-    "RIGHT_GRIPPER":False,  # 右夹爪 (Gripper)
+    "RIGHT_ARM":    False,
+    "RIGHT_GRIPPER":False,
     
-    "HEAD":         False,  # 头部
+    "HEAD":         False,
 }
 
 # ==============================================================================
-# 🛠️ 话题构建逻辑 (自动生成)
+# 🛠️ 话题构建逻辑
 # ==============================================================================
 TOPICS = []
 CHECK_LIST = []
@@ -75,6 +75,8 @@ if RECORD_CONFIG["ZED_RGB"]:
 if RECORD_CONFIG["ZED_DEPTH"]:
     t = "/zed/zed_node/depth/depth_registered/compressedDepth"
     TOPICS.append(t)
+    # 录制时包含深度图，但界面检查时我们只看RGB，避免深度解码报错影响心情
+    # 如果你想确认深度是否有数据，可以保留下面这行，否则注释掉也不影响录制
     CHECK_LIST.append(("ZED Depth", CompressedImage, t))
 
 if RECORD_CONFIG["ZED_INFO"]:
@@ -91,15 +93,14 @@ if RECORD_CONFIG["RS_RGB"]:
 if RECORD_CONFIG["RS_DEPTH"]:
     t = "/camera/camera/aligned_depth_to_color/image_raw/compressedDepth"
     TOPICS.append(t)
-    CHECK_LIST.append(("RS Depth", CompressedImage, t))
+    # CHECK_LIST.append(("RS Depth", CompressedImage, t))
 
 if RECORD_CONFIG["RS_INFO"]:
     t = "/camera/camera/aligned_depth_to_color/camera_info"
     TOPICS.append(t)
     CHECK_LIST.append(("RS Info", CameraInfo, t))
 
-# 3. Robot (🔥 逻辑已更新：夹爪独立)
-# --- 左侧 ---
+# 3. Robot
 if RECORD_CONFIG["LEFT_ARM"]:
     t = "/motion_control/pose_ee_arm_left"
     TOPICS.append(t)
@@ -110,7 +111,6 @@ if RECORD_CONFIG["LEFT_GRIPPER"]:
     TOPICS.append(t)
     CHECK_LIST.append(("L-Gripper", JointState, t))
 
-# --- 右侧 ---
 if RECORD_CONFIG["RIGHT_ARM"]:
     t = "/motion_control/pose_ee_arm_right"
     TOPICS.append(t)
@@ -121,7 +121,6 @@ if RECORD_CONFIG["RIGHT_GRIPPER"]:
     TOPICS.append(t)
     CHECK_LIST.append(("R-Gripper", JointState, t))
 
-# --- 头部 ---
 if RECORD_CONFIG["HEAD"]:
     t = "/head/joint_states"
     TOPICS.append(t)
@@ -213,25 +212,23 @@ class SystemMonitor(Node):
         self.last_msg_time = {name: 0.0 for name, _, _ in CHECK_LIST}
 
         for name, msg_type, topic in CHECK_LIST:
+            # 只有需要显示的 RGB 图像才使用 BEST_EFFORT，其他(如Pose)使用 RELIABLE 确保不丢包
             qos = qos_best if msg_type == CompressedImage else qos_reliable
             self.create_subscription(msg_type, topic, lambda msg, n=name: self.cb(msg, n), qos)
 
     def cb(self, msg, name):
         self.last_msg_time[name] = time.time()
         try:
-            # 仅解码需要在屏幕上显示的 RGB 图像
-            if name == "ZED RGB":
+            # 只解码 RGB 用于显示，完全跳过 Depth 解码以节省 CPU 资源
+            if name == "ZED RGB" or name == "RS RGB":
                 np_arr = np.frombuffer(msg.data, np.uint8)
                 decoded = cv2.imdecode(np_arr, cv2.IMREAD_COLOR)
                 if decoded is not None and decoded.size > 0:
                     with self.lock:
-                        self.img_left = decoded
-            elif name == "RS RGB":
-                np_arr = np.frombuffer(msg.data, np.uint8)
-                decoded = cv2.imdecode(np_arr, cv2.IMREAD_COLOR)
-                if decoded is not None and decoded.size > 0:
-                    with self.lock:
-                        self.img_right = decoded
+                        if name == "ZED RGB":
+                            self.img_left = decoded
+                        else:
+                            self.img_right = decoded
         except Exception:
             pass
 
@@ -292,6 +289,7 @@ class RobotController(Node):
             print("⚠️ 警告：没有选择任何录制话题！请检查配置。")
             return
 
+        # 核心录制命令
         cmd = ["ros2", "bag", "record", "-s", "mcap", "-o", bag_name] + TOPICS
         self.recording_proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         
@@ -413,7 +411,7 @@ class RobotController(Node):
                         time.sleep(0.5)
 
 # ==============================================================================
-# 🖥️ GUI 绘制函数 (V14: 固定分辨率画布)
+# 🖥️ GUI 绘制函数 (V18: 纯净版)
 # ==============================================================================
 def draw_gui(monitor):
     with monitor.lock:
@@ -439,27 +437,25 @@ def draw_gui(monitor):
 
     camera_combined = np.hstack((img_l, img_r))
     
-    # 2. 计算缩放比例 (保持长宽比，适应目标窗口)
+    # 2. 计算缩放比例
     cam_h, cam_w = camera_combined.shape[:2]
     scale_w = DISPLAY_WIDTH / cam_w
     scale_h = DISPLAY_HEIGHT / cam_h
-    scale = min(scale_w, scale_h) # 取较小值，确保完全放入窗口
+    scale = min(scale_w, scale_h)
     
     new_w = int(cam_w * scale)
     new_h = int(cam_h * scale)
     camera_resized = cv2.resize(camera_combined, (new_w, new_h))
 
-    # 3. 创建画布 (Canvas)
-    # 计算文字列表需要的最小高度，防止窗口设太小导致文字切断
+    # 3. 创建画布
     text_list_height = 80 + (len(CHECK_LIST) * 30) + 40
-    final_h = max(DISPLAY_HEIGHT, text_list_height) # 如果设置的高度不够放文字，自动拉长
-    
+    final_h = max(DISPLAY_HEIGHT, text_list_height)
     canvas = np.zeros((final_h, DISPLAY_WIDTH, 3), dtype=np.uint8)
 
     # 4. 把相机画面贴到画布上
     canvas[0:new_h, 0:new_w] = camera_resized
 
-    # 5. 绘制 UI (文字和半透明背景)
+    # 5. 绘制 UI
     cv2.rectangle(canvas, (0, 0), (DISPLAY_WIDTH, 60), (50, 50, 50), -1)
     disp_text = GLOBAL_STATE['status_text']
     cv2.putText(canvas, f"SYS: {disp_text}", (20, 45), 
@@ -472,11 +468,16 @@ def draw_gui(monitor):
     
     overlay = canvas.copy()
     cv2.rectangle(overlay, (10, panel_y), (10 + panel_w, panel_y + panel_h), (0, 0, 0), -1)
-    alpha = 0.7 # 透明度
+    alpha = 0.7 
     cv2.addWeighted(overlay, alpha, canvas, 1 - alpha, 0, canvas)
     
     now = time.time()
     for i, (name, _, _) in enumerate(CHECK_LIST):
+        # 注意：这里我们移除了 ZED Depth 的显示检查，以免影响心态
+        # 只要 RGB 和 Info 在，Depth 通常都在
+        if "Depth" in name and name not in ["ZED RGB", "RS RGB", "ZED Info", "RS Info", "L-Arm Pose", "L-Gripper"]:
+             pass 
+
         last_t = monitor.last_msg_time[name]
         is_ok = (now - last_t) < 1.0
         

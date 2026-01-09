@@ -1,0 +1,77 @@
+# ==============================================================================
+# 任务定义： my_robot_taskF_left_single_depth
+# ==============================================================================
+
+name: my_robot_taskF_left_single_depth
+
+defaults:
+  - _self_
+
+# ------------------------------------------------------------------------------
+# 1. 数据集路径与模型输入规格
+# ------------------------------------------------------------------------------
+
+image_shape: [3, 96, 96]
+# 🔥 修改 A: 即使是深度图，为了兼容 ResNet，我们也在 Config 里伪装成 3 通道
+depth_shape: [3, 96, 96] 
+
+dataset_path: /home/eren/DiffusionPolicy/zarr_data/my_robot_dataA_left_depth.zarr
+
+shape_meta: &shape_meta
+  obs:
+    # --- 相机 1 (RGB) ---
+    image:
+      shape: ${task.image_shape}
+      type: rgb
+    
+    # --- 相机 2 (RGB) ---
+    image_second:
+      shape: ${task.image_shape}
+      type: rgb
+
+    # --- 🔥 相机 1 (Depth) ---
+    depth:
+      shape: ${task.depth_shape} # [3, 96, 96]
+      type: rgb                  # 🔥 修改 B: 必须叫 rgb 才能触发视觉编码器
+
+    # --- 机器人状态 ---
+    agent_pos:
+      shape: [10]                # 🔥 修改 C: 对应之前的 Zarr 生成逻辑 (7+2+1)
+      type: low_dim
+  
+  action:
+    shape: [10]                  # 🔥 修改 C: 对应 Zarr
+
+# ------------------------------------------------------------------------------
+# 2. 评估器
+# ------------------------------------------------------------------------------
+env_runner:
+  _target_: diffusion_policy.env_runner.dummy_runner.DummyRunner
+  max_steps: 0
+  n_envs: 0
+
+# ------------------------------------------------------------------------------
+# 3. 数据集加载器
+# ------------------------------------------------------------------------------
+dataset:
+  _target_: diffusion_policy.dataset.zarr_dataset.ZarrDataset
+  dataset_path: ${task.dataset_path}
+  load_to_ram: False
+  horizon: ${horizon}
+  pad_before: ${eval:'${n_obs_steps}-1'}
+  pad_after: ${eval:'${n_action_steps}-1'}
+  seed: 42
+  val_ratio: 0.05
+  n_obs_steps: ${n_obs_steps}
+  
+# ------------------------------------------------------------------------------
+# 4. Checkpoint
+# ------------------------------------------------------------------------------
+checkpoint:
+  topk:
+    monitor_key: train_loss
+    mode: min
+    save_top_k: 5
+    format_str: "epoch={epoch:03d}-train_loss={train_loss:.3f}.ckpt"
+  save_last_ckpt: True
+  save_last_snapshot: False

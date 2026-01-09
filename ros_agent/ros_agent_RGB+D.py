@@ -54,7 +54,7 @@ CONTROL_MODE = 'left'
 # True: 启用该硬件的 ROS 话题订阅/发布
 # False: 彻底断开连接 (不订阅也不发布)，节省带宽和资源
 ENABLE_IMG_MAIN = True   
-ENABLE_IMG_SEC  = True   
+ENABLE_IMG_SEC  = False    
 # 🔥 [新增] 深度相机开关
 ENABLE_DEPTH_MAIN = True
 ENABLE_DEPTH_SEC  = False # 如果不需要副摄深度，可设为 False
@@ -67,13 +67,17 @@ ENABLE_GRIP_R   = False
 
 # 3. ROS 话题配置 (根据实际机器人修改)
 # 输入话题 (Subscribers)
-TOPIC_IMG_MAIN      = '/zed/zed_node/rgb/color/rect/image/compressed'
-TOPIC_IMG_SEC       = '/camera/camera/color/image_rect_raw/compressed'
+# TOPIC_IMG_MAIN      = '/zed/zed_node/rgb/color/rect/image/compressed'
+TOPIC_IMG_MAIN      = '/camera/camera/color/image_rect_raw/compressed'
+# TOPIC_IMG_SEC       = '/camera/camera/color/image_rect_raw/compressed'
+TOPIC_IMG_SEC       = '/zed/zed_node/rgb/color/rect/image/compressed'
 
 # 🔥 [新增] 深度话题配置
 # 注意：通常深度图也建议使用 compressedDepth 格式以节省带宽
-TOPIC_DEPTH_MAIN    = '/zed/zed_node/depth/depth_registered/compressedDepth'
-TOPIC_DEPTH_SEC     = '/camera/camera/aligned_depth_to_color/image_raw/compressedDepth'
+# TOPIC_DEPTH_MAIN    = '/zed/zed_node/depth/depth_registered/compressedDepth'
+TOPIC_DEPTH_MAIN    = '/camera/camera/aligned_depth_to_color/image_raw/compressedDepth'
+# TOPIC_DEPTH_SEC     = '/camera/camera/aligned_depth_to_color/image_raw/compressedDepth'
+TOPIC_DEPTH_SEC     = '/zed/zed_node/depth/depth_registered/compressedDepth'
 
 TOPIC_POSE_LEFT     = '/motion_control/pose_ee_arm_left'
 TOPIC_POSE_RIGHT    = '/motion_control/pose_ee_arm_right'
