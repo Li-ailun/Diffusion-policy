@@ -12,7 +12,7 @@ defaults:
 # ------------------------------------------------------------------------------
 
 image_shape: [3, 96, 96] 
-dataset_path: /home/eren/DiffusionPolicy/zarr_data/my_robot_dataE_left_depth.zarr
+dataset_path: /home/eren/DiffusionPolicy/zarr_data/my_robot_dataF_left_depth.zarr
 
 # 🔥 定义模型输入和输出的形状 (Model Input/Output Contract)
 shape_meta: &shape_meta

@@ -1,3 +1,7 @@
+# 轻量化，处理rgb和low_dim,
+# DDIM 加速 (8步推理)
+# 不支持crop_shape
+
 defaults:
   - _self_
   - task: lift_image_abs

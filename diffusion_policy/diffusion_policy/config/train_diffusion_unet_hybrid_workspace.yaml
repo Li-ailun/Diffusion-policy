@@ -1,3 +1,8 @@
+# 最精准的配置，ddpm100步而非ddim8步，
+# 且支持crop_shape: [76, 76]，这对于防止过拟合，
+# 且处理rgb和low_dim。且
+
+
 #目前用的，hybid意味杂交输入（可以image也可以depth等，可以处理不是纯2d的rgb而是立体的输入）
 #它定义了 Policy (策略网络) 的结构。 它里面通常会有一行： _target_: diffusion_policy.model.vision.multi_image_obs_encoder.MultiImageObsEncoder
 #这个 Encoder 是动态的。只要你在 task.yaml 里把 depth 加进去了，这个 Encoder 就会自动扫描到，并自动为深度图创建一个 ResNet 处理通道。所以通常不需要改 Workspace 文件，只需要改 Task 文件。
@@ -5,10 +10,11 @@
 # 它会遍历 obs 下的所有键。如果发现有 type: rgb 的键（无论它叫 image 还是 depth），它都会自动为这个键实例化一个 ResNet 视觉编码器。
 # 这就是为什么我们之前要把 Depth 伪装成 3 通道 RGB 的原因 —— 因为这个通用的 Policy 看到 rgb 类型就会用 ResNet 去处理，它根本不知道那是深度图。
 
-
 defaults:
   - _self_
-  - task: lift_image_abs
+  # 🔥 [配置区域 1] 任务选择
+  # 请确保这里指向你的 RGB+Depth 任务配置文件 (例如 my_robot_taskE)
+  - task: lift_image_abs 
 
 name: train_diffusion_unet_hybrid
 _target_: diffusion_policy.workspace.train_diffusion_unet_hybrid_workspace.TrainDiffusionUnetHybridWorkspace
@@ -31,25 +37,59 @@ policy:
 
   shape_meta: ${shape_meta}
   
+  # ============================================================
+  # 🔥 [配置区域 2] 调度器选择 (DDPM vs DDIM)
+  # 目前状态: 🚀 DDIM (极速模式, 8步推理)
+  # ============================================================
+  
+  # ------------------- 选项 A: DDPM (标准模式, 慢但稳) -------------------
+  # noise_scheduler:
+  #   _target_: diffusers.schedulers.scheduling_ddpm.DDPMScheduler
+  #   num_train_timesteps: 100
+  #   beta_start: 0.0001
+  #   beta_end: 0.02
+  #   beta_schedule: squaredcos_cap_v2
+  #   variance_type: fixed_small 
+  #   clip_sample: True 
+  #   prediction_type: epsilon 
+
+  # ------------------- 选项 B: DDIM (极速模式, 快10倍) -------------------
   noise_scheduler:
-    _target_: diffusers.schedulers.scheduling_ddpm.DDPMScheduler
+    _target_: diffusers.schedulers.scheduling_ddim.DDIMScheduler
     num_train_timesteps: 100
     beta_start: 0.0001
     beta_end: 0.02
     beta_schedule: squaredcos_cap_v2
-    variance_type: fixed_small # Yilun's paper uses fixed_small_log instead, but easy to cause Nan
-    clip_sample: True # required when predict_epsilon=False
-    prediction_type: epsilon # or sample
+    clip_sample: True
+    set_alpha_to_one: True
+    steps_offset: 0
+    prediction_type: epsilon 
+  # ============================================================
 
   horizon: ${horizon}
   n_action_steps: ${eval:'${n_action_steps}+${n_latency_steps}'}
   n_obs_steps: ${n_obs_steps}
-  num_inference_steps: 100
+
+  # 🔥 [配置区域 3] 推理步数 (必须与上面的调度器匹配!)
+  # 如果用 DDPM -> 设为 100
+  # 如果用 DDIM -> 设为 8
+  num_inference_steps: 8
+
   obs_as_global_cond: ${obs_as_global_cond}
-  crop_shape: [76, 76]
-  # crop_shape: null
+
+  # 🔥 [配置区域 4] 随机裁剪 (防止过拟合)
+  # [76, 76] 是针对 96x96 图片的经典设置 (约80%)
+  # [84, 84] 是针对 96x96 图片的轻微裁剪 (约90%)
+  # null     是不裁剪 (容易过拟合)
+  crop_shape: [76, 76] 
+
   diffusion_step_embed_dim: 128
+  
+  # 🔥 [配置区域 5] 网络规模 (Down Dims)
+  # [512, 1024, 2048] -> 标准大模型 (能力强, 显存占用高)
+  # [256, 512, 1024]  -> 轻量化模型 (速度快, 适合简单任务)
   down_dims: [512, 1024, 2048]
+  
   kernel_size: 5
   n_groups: 8
   cond_predict_scale: True
@@ -124,6 +164,8 @@ logging:
 
 checkpoint:
   topk:
+    # 🔥 [配置区域 6] 监控指标 (真机训练必须用 train_loss)
+    # 仿真训练可以用 test_mean_score
     monitor_key: train_loss
     mode: min
     k: 5
@@ -143,3 +185,4 @@ hydra:
   sweep:
     dir: data/outputs/${now:%Y.%m.%d}/${now:%H.%M.%S}_${name}_${task_name}
     subdir: ${hydra.job.num}
+

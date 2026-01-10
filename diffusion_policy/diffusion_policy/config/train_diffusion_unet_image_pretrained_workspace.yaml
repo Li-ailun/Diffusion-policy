@@ -1,3 +1,5 @@
+# 注重视觉，对视觉和末端任务不友好
+
 defaults:
   - _self_
   - task: lift_image_abs

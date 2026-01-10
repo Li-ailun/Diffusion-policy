@@ -67,12 +67,12 @@ from diffusers.schedulers.scheduling_ddim import DDIMScheduler
 CONTROL_MODE = 'left' 
 
 # 1. 模型路径
-CHECKPOINT_PATH = '/home/eren/DiffusionPolicy/diffusion_policy/data/outputs/2026.01.08/22.53.52_train_diffusion_unet_hybrid_taskA_single_camera_RGBD/checkpoints/epoch=0050-train_loss=0.003.ckpt'
+CHECKPOINT_PATH = '/home/eren/DiffusionPolicy/diffusion_policy/data/outputs/2026.01.09/22.12.02_train_diffusion_unet_hybrid_taskA_single_camera_RGBD/checkpoints/epoch=0050-train_loss=0.003.ckpt'
 
 # 2. 控制参数
 MAX_STEPS = 16       # 动作视窗大小：模型一次预测未来 16 步动作  # 预测视界 (Prediction Horizon)：模型一次推理会预测未来多少步的动作。
 EXEC_STEPS = 8       # 执行步数：虽然预测 16 步，但我们只执行前 8 步 ，然后再次推理，这样更鲁棒。
-CONTROL_RATE = 3.0  # 控制频率：5Hz （1s五次）(即每 200ms 循环一次)
+CONTROL_RATE = 10.0  # 控制频率：5Hz （1s五次）(即每 200ms 循环一次)
 # 5Hz 锁定：使用 precise_sleep (高精度睡眠) 替代普通的 time.sleep。
 # 原理：它会计算推理消耗的时间，动态调整睡眠时间。
 # 例如：目标 200ms 一次。如果推理用了 180ms，它就只睡 20ms。
@@ -92,7 +92,10 @@ MAX_DEPTH_MM = 1000.0
 USE_DDIM = True      # 是否启用加速
 # 建议范围: 10 - 20。太低(5)会导致动作变形，太高(50)就没有加速意义了。
 # 默认 15 是速度与质量的最佳平衡点。
-DDIM_STEPS = 10      # 推理步数：从默认的 100 步压缩到 15 步，速度提升约 6 倍，精度略降但够用
+# 🔥🔥🔥 [关键]最好与配置文件统一，例如train_diffusion_unet_hybrid_workspace.yaml里改用DDIM 8步，那么推理节点也用8步，否则发挥不出最佳效果。
+# 一开始train_diffusion_unet_hybrid_workspace.yaml用的DDPM 100步，而推理节点用DDIM 注定效果不好。
+DDIM_STEPS = 8      # 推理步数：从默认的 100 步压缩到 15 步，速度提升约 6 倍，精度略降但够用
+
 
 # 5. 🛡️ 安全限制参数 (电子围栏)
 # 防止模型输出超出机械结构限制的动作
@@ -169,9 +172,7 @@ class InferenceClient:
         print("\n" + "="*40)
         print(f"🔍 当前运行模式: 【{CONTROL_MODE.upper()}】")
         
-        # 检查是否包含副摄 RGB
         self.use_second_camera = 'image_second' in obs_shape
-        # 检查是否包含深度图
         self.use_depth = 'depth' in obs_shape
         self.use_depth_second = 'depth_second' in obs_shape
         
@@ -217,45 +218,41 @@ class InferenceClient:
         else:
             img = np_arr.reshape((480, 848, 3)) 
         if img is None: return None
-        return cv2.cvtColor(img, cv2.COLOR_BGR2RGB) # BGR -> RGB
+        return cv2.cvtColor(img, cv2.COLOR_BGR2RGB) 
 
     def preprocess_depth(self, depth_bytes):
         """
-        🔥 [核心修改] 深度图解码与预处理
-        必须严格复刻 Training Dataset 里的逻辑：
-        1. 归一化 (除以 1000.0)
-        2. 截断 (Clamp 0~1)
-        3. 通道复制 (1 -> 3通道)
+        🔥 [修正版] 深度图解码与预处理
+        输出: (H, W, 3) uint8 格式，范围 0-255
+        这样可以完美兼容 get_real_obs_dict 的处理流程
         """
         if depth_bytes is None: return None
         np_arr = np.frombuffer(depth_bytes, np.uint8)
         
-        # 1. 解码 (uint16)
+        # 1. 解码
         depth = cv2.imdecode(np_arr, cv2.IMREAD_UNCHANGED)
-        if depth is None and len(np_arr) > 12: # 尝试跳过 header
+        if depth is None and len(np_arr) > 12: 
             depth = cv2.imdecode(np_arr[12:], cv2.IMREAD_UNCHANGED)
         if depth is None: return None
 
-        # 2. 缩放 (最近邻插值，保持物理意义)
+        # 2. 缩放
         depth = cv2.resize(depth, (IMG_SIZE, IMG_SIZE), interpolation=cv2.INTER_NEAREST)
         
-        # 3. 🔥 [修改] 归一化与截断
-        # 使用 1000.0 作为分母，任何超过 1m 的背景噪点(9419)都会被变成 >1.0
+        # 3. 归一化与截断 (0.0 - 1.0)
         depth = depth.astype(np.float32) / MAX_DEPTH_MM
-        # 强制截断，将背景变为纯色 (1.0)
         depth = np.clip(depth, 0.0, 1.0)
         
-        # 4. 增加通道维度 (H, W) -> (1, H, W)
-        depth = depth[None, ...] 
+        # 4. 🔥 [关键修改] 转回 uint8 (0-255)
+        depth_uint8 = (depth * 255).astype(np.uint8)
 
-        # 5. 🔥 [修改] 伪彩图转换 (兼容 ResNet)
-        # 必须将 (1, H, W) 复制成 (3, H, W)
-        depth = np.repeat(depth, 3, axis=0)
+        # 5. 🔥 [关键修改] 维度调整 (H, W) -> (H, W, 3)
+        depth_uint8 = depth_uint8[..., None] 
+        depth_uint8 = np.repeat(depth_uint8, 3, axis=2) 
 
-        return depth
+        return depth_uint8
 
     # ==========================================================================
-    # 📥 观测获取
+    # 📥 观测获取 (🔥 之前缺失的函数)
     # ==========================================================================
     def get_observation(self):
         # 1. 请求数据
@@ -275,7 +272,6 @@ class InferenceClient:
         # 3. 深度处理
         proc_depth1 = None
         if self.use_depth:
-            # ros_agent 发来的 depth 数据 key 必须也是 'depth'
             proc_depth1 = self.preprocess_depth(data.get('depth'))
             if proc_depth1 is None: return None
 
@@ -284,54 +280,70 @@ class InferenceClient:
             proc_depth2 = self.preprocess_depth(data.get('depth_second'))
             if proc_depth2 is None: return None
 
-        # 4. Pose 切片
+        # 4. 🔥 [核心修复] Pose 智能切片
         ros_pose = data['pose'] 
-        if len(ros_pose) < 18:
-            print(f"❌ 错误: ROS 数据维度不足 18 (收到了 {len(ros_pose)})")
+        n_pose = len(ros_pose)
+        
+        model_input_pose = None
+
+        # 情况 A: 完美匹配 (ROS Agent 已经只发了左臂数据 8维)
+        if n_pose == self.obs_pose_dim:
+            model_input_pose = ros_pose
+        
+        # 情况 B: 全量数据 (ROS Agent 发了 18维，需要切片)
+        elif n_pose == 18:
+            SLICE_L_ARM = slice(0, 7)
+            SLICE_HEAD  = slice(14, 16)
+            SLICE_L_GRIP = slice(16, 17)
+            SLICE_R_ARM = slice(7, 14)
+            SLICE_R_GRIP = slice(17, 18)
+
+            components = []
+            if CONTROL_MODE == 'left':
+                components.append(ros_pose[SLICE_L_ARM])   
+                if self.has_head: components.append(ros_pose[SLICE_HEAD]) 
+                components.append(ros_pose[SLICE_L_GRIP])   
+            elif CONTROL_MODE == 'right':
+                components.append(ros_pose[SLICE_R_ARM])   
+                if self.has_head: components.append(ros_pose[SLICE_HEAD]) 
+                components.append(ros_pose[SLICE_R_GRIP])   
+            elif CONTROL_MODE == 'dual':
+                components.append(ros_pose[SLICE_L_ARM])   
+                components.append(ros_pose[SLICE_R_ARM])   
+                if self.has_head: components.append(ros_pose[SLICE_HEAD]) 
+                components.append(ros_pose[SLICE_L_GRIP])   
+                components.append(ros_pose[SLICE_R_GRIP])   
+            
+            model_input_pose = np.concatenate(components)
+        else:
+            print(f"❌ 错误: ROS 数据维度异常! 收到了 {n_pose}, 但模型需要 {self.obs_pose_dim}")
             return None
 
-        SLICE_L_ARM = slice(0, 7)
-        SLICE_R_ARM = slice(7, 14)
-        SLICE_HEAD  = slice(14, 16)
-        SLICE_L_GRIP = slice(16, 17)
-        SLICE_R_GRIP = slice(17, 18)
-
-        components = []
-        if CONTROL_MODE == 'left':
-            components.append(ros_pose[SLICE_L_ARM])   
-            if self.has_head: components.append(ros_pose[SLICE_HEAD]) 
-            components.append(ros_pose[SLICE_L_GRIP])   
-        elif CONTROL_MODE == 'right':
-            components.append(ros_pose[SLICE_R_ARM])   
-            if self.has_head: components.append(ros_pose[SLICE_HEAD]) 
-            components.append(ros_pose[SLICE_R_GRIP])   
-        elif CONTROL_MODE == 'dual':
-            components.append(ros_pose[SLICE_L_ARM])   
-            components.append(ros_pose[SLICE_R_ARM])   
-            if self.has_head: components.append(ros_pose[SLICE_HEAD]) 
-            components.append(ros_pose[SLICE_L_GRIP])   
-            components.append(ros_pose[SLICE_R_GRIP])   
-
-        model_input_pose = np.concatenate(components)
-
-        # 5. 构造 RGB 字典 (用于官方工具 Crop/Resize)
+        # 5. 构造 RGB 字典
         env_obs = {
             'image': raw_img1[None, ...], 
             'agent_pos': model_input_pose[None, ...] 
         }
         if self.use_second_camera:
             env_obs['image_second'] = raw_img2[None, ...]
+            
+        # 🔥 放入深度图
+        if self.use_depth:
+            env_obs['depth'] = proc_depth1[None, ...]
+        if self.use_depth_second:
+            env_obs['depth_second'] = proc_depth2[None, ...]
 
+        # 6. 调用官方工具
         obs_dict = get_real_obs_dict(env_obs=env_obs, shape_meta=self.cfg.task.shape_meta)
         
-        # 返回结果
+        # 7. 返回结果
         result = {
             'image': obs_dict['image'][0],
             'agent_pos': obs_dict['agent_pos'][0],
-            'depth': proc_depth1
         }
+        if self.use_depth: result['depth'] = obs_dict['depth'][0]
         if self.use_second_camera: result['image_second'] = obs_dict['image_second'][0]
-        if self.use_depth_second:  result['depth_second'] = proc_depth2
+        if self.use_depth_second:  result['depth_second'] = obs_dict['depth_second'][0]
         
         return result
 

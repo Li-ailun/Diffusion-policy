@@ -1,3 +1,7 @@
+# 不能处理 Depth/RGB,
+# 但有DDIM 加速 (8步推理)
+# 不支持crop_shape
+
 defaults:
   - _self_
   - task: pusht_lowdim
