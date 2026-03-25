@@ -1,3 +1,26 @@
+# 看图（观察环境），然后通过去噪过程生成机器人的动作序列。”
+
+# 之所以被称为 "Hybrid"（混合），是因为它结合了两个强大的组件：
+
+# 传统的视觉编码器（来自 Robomimic，通常是 ResNet）：用于从图像中提取特征。
+
+# 扩散模型（Conditional 1D U-Net）：用于生成动作序列。
+
+# 这个类实现了 Diffusion Policy 的两个核心过程：训练（Training） 和 推理（Inference）。
+
+# 1. 架构概览
+# 输入：机器人的观察数据（例如：RGB 图像、深度图、关节位置等）。
+
+# 中间层：
+
+# 视觉编码器 (Obs Encoder)：使用 Robomimic 库构建，通常是 ResNet18/34。它把高维的图片变成紧凑的特征向量。
+
+# 扩散模型 (U-Net)：一个一维的 U-Net 网络。它接收带噪声的动作序列和观察特征，输出预测的噪声。
+
+# 输出：未来的一系列动作（Action Sequence），例如未来 16 步的机械臂关节角度。
+
+
+
 from typing import Dict
 import math
 import torch

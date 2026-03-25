@@ -74,6 +74,7 @@ if RECORD_CONFIG["ZED_RGB"]:
 
 if RECORD_CONFIG["ZED_DEPTH"]:
     t = "/zed/zed_node/depth/depth_registered/compressedDepth"
+    # t = "/zed/zed_node/depth/depth_registered/原生"
     TOPICS.append(t)
     # 录制时包含深度图，但界面检查时我们只看RGB，避免深度解码报错影响心情
     # 如果你想确认深度是否有数据，可以保留下面这行，否则注释掉也不影响录制
